@@ -8,9 +8,7 @@ import {
   Compass,
   GitBranch,
   Layers,
-  Moon,
   Network,
-  Sun,
   X,
 } from "lucide-react";
 import {
@@ -36,9 +34,6 @@ import { GraphSectionRouter } from "./visualizers/GraphVisualizer";
 import { SortingVisualizer } from "./visualizers/SortingVisualizer";
 import { SearchHashSectionRouter } from "./visualizers/SearchHashVisualizer";
 
-type ThemeMode = "dark" | "light";
-
-const THEME_STORAGE_KEY = "dsa-studio-theme";
 const RECENT_STORAGE_KEY = "dsa-studio-recent-topics";
 const DEFAULT_RECENT_TOPICS: TopicId[] = ["quick-sort", "binary-tree", "dijkstra"];
 
@@ -56,17 +51,6 @@ function readTopicFromHash(): TopicId {
   const raw = window.location.hash.replace(/^#\/?/, "").trim();
   if (!raw || raw === "syllabus-grid") return "home";
   return VALID_TOPIC_IDS.has(raw) ? (raw as TopicId) : "home";
-}
-
-function readInitialTheme(): ThemeMode {
-  if (typeof window === "undefined") return "dark";
-  try {
-    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === "light" || saved === "dark") return saved;
-  } catch {
-    // Ignore storage access errors in restricted environments.
-  }
-  return "dark";
 }
 
 function readInitialRecentTopics(): TopicId[] {
@@ -101,7 +85,6 @@ export function App() {
   const [activeTopic, setActiveTopic] = useState<TopicId>(() => readTopicFromHash());
   const [homeCategory, setHomeCategory] = useState<CategoryId>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
   const [recentTopicIds, setRecentTopicIds] = useState<TopicId[]>(readInitialRecentTopics);
 
   // Collapsed by default (no side rail); expands on hover/focus/pin with 180ms close delay.
@@ -114,26 +97,6 @@ export function App() {
     () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform),
     []
   );
-
-  // Sync light/dark theme attribute, root class, theme-color meta, and persistence.
-  useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.theme = theme;
-    root.classList.toggle("dark", theme === "dark");
-    const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) {
-      themeMeta.setAttribute("content", theme === "dark" ? "#141415" : "#faf9f5");
-    }
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-      // Ignore storage failures.
-    }
-  }, [theme]);
-
-  const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
-  }, []);
 
   const currentMeta = useMemo(
     () => TOPICS.find((t) => t.id === activeTopic) ?? null,
@@ -369,20 +332,6 @@ export function App() {
                 <span>6 modules</span>
               </div>
             )}
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-              title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-raised)] text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
-            >
-              {theme === "dark" ? (
-                <Sun className="h-4 w-4" strokeWidth={1.6} />
-              ) : (
-                <Moon className="h-4 w-4" strokeWidth={1.6} />
-              )}
-            </button>
           </div>
         </header>
 
@@ -409,17 +358,6 @@ export function App() {
                       >
                         Start with Quick Sort
                         <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          document
-                            .getElementById("syllabus-grid")
-                            ?.scrollIntoView({ behavior: "smooth" })
-                        }
-                        className="inline-flex h-11 items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-raised)] px-5 text-sm font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised-hover)] cursor-pointer"
-                      >
-                        Browse 29 topics
                       </button>
                     </div>
                   </div>

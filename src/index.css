@@ -7,7 +7,7 @@
 
 @layer base {
   /* ==========================================================================
-     Theme CSS Variables — Dark (Default) & Light
+     Theme CSS Variables — Graphite & Amber Dark Theme
      ========================================================================== */
   :root,
   [data-theme="dark"] {
@@ -59,51 +59,6 @@
     --scrollbar-track: #141415;
     --scrollbar-thumb: #2b2b2e;
     --scrollbar-thumb-hover: #48484f;
-  }
-
-  [data-theme="light"] {
-    color-scheme: light;
-
-    /* Warm paper / alabaster light mode inspired by Claude's interface */
-    --surface-deep: #efede6;
-    --surface-page: #faf9f5;
-    --surface-card: #ffffff;
-    --surface-card-hover: #f5f3ec;
-    --surface-raised: #f2efe7;
-    --surface-raised-hover: #e8e4da;
-    --border-hairline: rgba(28, 25, 23, 0.09);
-    --border-strong: rgba(28, 25, 23, 0.18);
-    --text-primary: #1c1917;
-    --text-secondary: #57534e;
-    --text-muted: #78716c;
-    --accent: #d97706;
-    --accent-soft: rgba(217, 119, 6, 0.12);
-    --accent-border: rgba(217, 119, 6, 0.35);
-    --accent-text: #b45309;
-    --primary-btn-bg: #1c1917;
-    --primary-btn-hover: #292524;
-    --primary-btn-text: #faf9f5;
-
-    --sidebar-bg: #f3f1ea;
-    --sidebar-surface: #ffffff;
-    --sidebar-surface-hover: #eae6dc;
-    --sidebar-surface-active: #e4dfd3;
-    --sidebar-border: rgba(28, 25, 23, 0.09);
-    --sidebar-border-strong: rgba(28, 25, 23, 0.16);
-    --sidebar-text: #1c1917;
-    --sidebar-text-secondary: #57534e;
-    --sidebar-text-muted: #78716c;
-    --sidebar-accent: #d97706;
-    --sidebar-accent-bg: rgba(217, 119, 6, 0.12);
-    --sidebar-accent-text: #b45309;
-    --sidebar-shadow: 12px 0 32px -8px rgba(28, 25, 23, 0.16), 2px 0 8px rgba(28, 25, 23, 0.08);
-    --sidebar-tooltip-bg: #1c1917;
-    --sidebar-tooltip-text: #faf9f5;
-    --sidebar-tooltip-border: rgba(28, 25, 23, 0.2);
-    --sidebar-backdrop: rgba(28, 25, 23, 0.35);
-    --scrollbar-track: #f3f1ea;
-    --scrollbar-thumb: #d6d1c6;
-    --scrollbar-thumb-hover: #b8b2a5;
   }
 
   html {
