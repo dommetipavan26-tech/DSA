@@ -26,18 +26,24 @@ export function MorphingPillTabs<T extends string>({
   value,
   onChange,
   layoutId = "pill-tabs",
+  surface = "studio",
   className,
 }: {
   options: TabOption<T>[];
   value: T;
   onChange: (val: T) => void;
   layoutId?: string;
+  surface?: "studio" | "shell";
   className?: string;
 }) {
+  const isShell = surface === "shell";
   return (
     <div
       className={cn(
-        "inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-[#ededed]/[0.08] bg-[#19191b] p-1",
+        "inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border p-1",
+        isShell
+          ? "border-[var(--border-hairline)] bg-[var(--surface-card)]"
+          : "border-[#ededed]/[0.08] bg-[#19191b]",
         className
       )}
     >
@@ -50,21 +56,39 @@ export function MorphingPillTabs<T extends string>({
             onClick={() => onChange(opt.id)}
             className={cn(
               "relative rounded-lg px-3 py-1.5 text-sm font-medium transition-colors duration-150 cursor-pointer",
-              active ? "text-[#ededed]" : "text-[#93939a] hover:text-[#ededed]"
+              isShell
+                ? active
+                  ? "text-[var(--text-primary)]"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                : active
+                ? "text-[#ededed]"
+                : "text-[#93939a] hover:text-[#ededed]"
             )}
           >
             {active && (
               <motion.span
                 layoutId={layoutId}
                 transition={{ duration: 0.18, ease: EASE_INSTRUMENT }}
-                className="absolute inset-0 rounded-lg border border-[#ededed]/[0.14] bg-[#232325] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                className={cn(
+                  "absolute inset-0 rounded-lg border",
+                  isShell
+                    ? "border-[var(--border-strong)] bg-[var(--surface-raised)]"
+                    : "border-[#ededed]/[0.14] bg-[#232325] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                )}
               />
             )}
             <span className="relative z-10 inline-flex items-center gap-1.5">
               {active && <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />}
               {opt.label}
               {opt.badge && (
-                <span className="rounded bg-[#141415] px-1.5 py-0.5 font-mono text-xs text-[#a1a1a6]">
+                <span
+                  className={cn(
+                    "rounded px-1.5 py-0.5 font-mono text-xs",
+                    isShell
+                      ? "bg-[var(--surface-deep)] text-[var(--text-secondary)]"
+                      : "bg-[#141415] text-[#a1a1a6]"
+                  )}
+                >
                   {opt.badge}
                 </span>
               )}
