@@ -17,7 +17,7 @@ import { usePlayback } from "../hooks/usePlayback";
 import {
   buildPostfixEvalSteps,
   parseNumberList,
-  parsePriorityBatch,
+  parsePriorityBatchChecked,
 } from "../lib/parsers";
 import type { TopicId } from "../data/syllabus";
 
@@ -48,7 +48,7 @@ function ArrayVisualizer() {
   );
 
   const applyBulk = () => {
-    const parsed = parseNumberList(bulkInput, { maxCount: 12 });
+    const parsed = parseNumberList(bulkInput, { min: -9999, max: 9999, maxCount: 12 });
     if (!parsed.values.length) {
       return setStatus("Enter valid comma-separated numbers (e.g. 10, 20, 30).");
     }
@@ -68,10 +68,10 @@ function ArrayVisualizer() {
     if (!Number.isFinite(val) || valInput.trim() === "") {
       return setStatus("Enter a valid numeric value.");
     }
-    const idx = Math.max(
-      0,
-      Math.min(items.length, Number.isFinite(rawIdx) ? Math.trunc(rawIdx) : 0)
-    );
+    if (!Number.isInteger(rawIdx) || rawIdx < 0 || rawIdx > items.length) {
+      return setStatus(`Index ${idxInput} must be an integer in [0..${items.length}].`);
+    }
+    const idx = rawIdx;
     const entry: KeyedNum = { id: idRef.current++, val };
     const next = [...items];
     next.splice(idx, 0, entry);
@@ -268,18 +268,21 @@ function LinkedListVisualizer({ kind }: { kind: "singly" | "doubly" | "circular"
   );
 
   const applyBulk = () => {
-    const parsed = parseNumberList(bulkInput, { maxCount: 12 });
+    const parsed = parseNumberList(bulkInput, { min: -9999, max: 9999, maxCount: 12 });
     if (!parsed.values.length) return setStatus("Enter valid comma-separated numbers.");
     setNodes(makeKeyed(parsed.values, idRef));
     setBulkInput(parsed.values.join(", "));
     setHlId(null);
-    setStatus(`Built ${kind} list with ${parsed.values.length} nodes.`);
+    const extra = parsed.truncated ? " (capped at 12)" : "";
+    setStatus(`Built ${kind} list with ${parsed.values.length} nodes${extra}.`);
   };
 
   const insertHead = () => {
     if (nodes.length >= 12) return setStatus("List reached display cap of 12 nodes.");
     const v = Number(valInput);
-    if (!Number.isFinite(v) || valInput.trim() === "") return;
+    if (!Number.isFinite(v) || valInput.trim() === "") {
+      return setStatus("Enter a valid numeric value.");
+    }
     const entry: KeyedNum = { id: idRef.current++, val: v };
     setNodes((prev) => [entry, ...prev]);
     setHlId(entry.id);
@@ -289,7 +292,9 @@ function LinkedListVisualizer({ kind }: { kind: "singly" | "doubly" | "circular"
   const insertTail = () => {
     if (nodes.length >= 12) return setStatus("List reached display cap of 12 nodes.");
     const v = Number(valInput);
-    if (!Number.isFinite(v) || valInput.trim() === "") return;
+    if (!Number.isFinite(v) || valInput.trim() === "") {
+      return setStatus("Enter a valid numeric value.");
+    }
     const entry: KeyedNum = { id: idRef.current++, val: v };
     setNodes((prev) => [...prev, entry]);
     setHlId(entry.id);
@@ -300,11 +305,13 @@ function LinkedListVisualizer({ kind }: { kind: "singly" | "doubly" | "circular"
     if (nodes.length >= 12) return setStatus("List reached display cap of 12 nodes.");
     const v = Number(valInput);
     const rawIdx = Number(idxInput);
-    if (!Number.isFinite(v) || valInput.trim() === "") return;
-    const idx = Math.max(
-      0,
-      Math.min(nodes.length, Number.isFinite(rawIdx) ? Math.trunc(rawIdx) : 0)
-    );
+    if (!Number.isFinite(v) || valInput.trim() === "") {
+      return setStatus("Enter a valid numeric value.");
+    }
+    if (!Number.isInteger(rawIdx) || rawIdx < 0 || rawIdx > nodes.length) {
+      return setStatus(`Index ${idxInput} must be an integer in [0..${nodes.length}].`);
+    }
+    const idx = rawIdx;
     const entry: KeyedNum = { id: idRef.current++, val: v };
     const next = [...nodes];
     next.splice(idx, 0, entry);
@@ -331,8 +338,11 @@ function LinkedListVisualizer({ kind }: { kind: "singly" | "doubly" | "circular"
 
   const deleteVal = () => {
     const v = Number(valInput);
+    if (!Number.isFinite(v) || valInput.trim() === "") {
+      return setStatus("Enter a valid numeric value to delete.");
+    }
     const idx = nodes.findIndex((n) => n.val === v);
-    if (idx < 0) return setStatus(`Value ${valInput} not found in list.`);
+    if (idx < 0) return setStatus(`Value ${v} not found in list.`);
     setNodes((prev) => prev.filter((_, i) => i !== idx));
     setHlId(null);
     setStatus(`Unlinked node with value ${v} (was at position ${idx}).`);
@@ -340,12 +350,15 @@ function LinkedListVisualizer({ kind }: { kind: "singly" | "doubly" | "circular"
 
   const searchNode = () => {
     const v = Number(valInput);
+    if (!Number.isFinite(v) || valInput.trim() === "") {
+      return setStatus("Enter a valid numeric value to search.");
+    }
     const idx = nodes.findIndex((n) => n.val === v);
     setHlId(idx >= 0 ? nodes[idx].id : null);
     setStatus(
       idx >= 0
         ? `Traversed ${idx + 1} step(s) and found ${v} at node ${idx}.`
-        : `Reached end — ${valInput} not found.`
+        : `Reached end — ${v} not found.`
     );
   };
 
@@ -364,12 +377,16 @@ function LinkedListVisualizer({ kind }: { kind: "singly" | "doubly" | "circular"
         <div className="flex min-h-[240px] w-full min-w-0 flex-col items-center justify-center gap-4 py-4">
           {nodes.length === 0 ? (
             <div className="rounded-lg border border-dashed border-[#ededed]/15 px-4 py-3 font-mono text-xs text-[#93939a]">
-              HEAD -&gt; NULL
+              {kind === "circular"
+                ? "Empty circular ring (HEAD = NULL)"
+                : kind === "doubly"
+                ? "NULL <- HEAD / TAIL -> NULL"
+                : "HEAD -> NULL"}
             </div>
           ) : kind === "circular" ? (
             <div className="flex w-full min-w-0 flex-col items-center gap-4">
               <div className="w-full min-w-0 overflow-x-auto pb-1">
-                <div className="mx-auto flex w-max min-w-full flex-nowrap items-center justify-center gap-1.5 px-1 pt-7">
+                <div className="mx-auto flex w-max min-w-full flex-nowrap items-center justify-center gap-1 px-1 pt-7 sm:gap-1.5">
                   <AnimatePresence mode="popLayout">
                     {nodes.map((node, i) => (
                       <React.Fragment key={node.id}>
@@ -398,16 +415,16 @@ function LinkedListVisualizer({ kind }: { kind: "singly" | "doubly" | "circular"
                                 : "border-[#ededed]/[0.18]"
                             }`}
                           >
-                            <div className="bg-[#19191b] px-3 py-1.5 font-mono text-sm font-medium tabular-nums text-[#ededed]">
+                            <div className="bg-[#19191b] px-2 py-1.5 font-mono text-xs font-medium tabular-nums text-[#ededed] sm:px-3 sm:text-sm">
                               {node.val}
                             </div>
-                            <div className="flex items-center border-l border-[#ededed]/[0.08] bg-[#141415] px-1.5 font-mono text-xs text-[#93939a]">
+                            <div className="flex items-center border-l border-[#ededed]/[0.08] bg-[#141415] px-1 font-mono text-[11px] text-[#93939a] sm:px-1.5 sm:text-xs">
                               {i === nodes.length - 1 ? "head" : "next"}
                             </div>
                           </div>
                         </motion.div>
                         {i < nodes.length - 1 && (
-                          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#60a5fa]" strokeWidth={1.5} />
+                          <ArrowRight className="h-3 w-3 shrink-0 text-[#60a5fa] sm:h-3.5 sm:w-3.5" strokeWidth={1.5} />
                         )}
                       </React.Fragment>
                     ))}
@@ -424,12 +441,12 @@ function LinkedListVisualizer({ kind }: { kind: "singly" | "doubly" | "circular"
             <div className="w-full min-w-0 overflow-x-auto pb-1">
               <div
                 className={`mx-auto flex w-max min-w-full flex-nowrap items-center justify-center pt-7 ${
-                  kind === "doubly" ? "gap-1" : "gap-1.5 px-1"
+                  kind === "doubly" ? "gap-0.5 px-1 sm:gap-1" : "gap-1 px-1 sm:gap-1.5"
                 }`}
               >
                 {kind === "doubly" && (
                   <>
-                    <span className="shrink-0 rounded-md border border-dashed border-[#ededed]/20 px-1.5 py-1.5 font-mono text-[11px] text-[#a1a1a6]">
+                    <span className="shrink-0 rounded-md border border-dashed border-[#ededed]/20 px-1 py-1 font-mono text-[10px] text-[#a1a1a6] sm:px-1.5 sm:py-1.5 sm:text-[11px]">
                       NULL
                     </span>
                     <ArrowLeftRight className="h-3 w-3 shrink-0 text-[#93939a]" strokeWidth={1.5} />
@@ -467,20 +484,24 @@ function LinkedListVisualizer({ kind }: { kind: "singly" | "doubly" | "circular"
                           }`}
                         >
                           {kind === "doubly" && (
-                            <div className="flex items-center border-r border-[#ededed]/[0.08] bg-[#141415] px-1 font-mono text-[11px] text-[#93939a]">
+                            <div className="flex items-center border-r border-[#ededed]/[0.08] bg-[#141415] px-1 font-mono text-[10px] text-[#93939a] sm:text-[11px]">
                               prev
                             </div>
                           )}
                           <div
                             className={`bg-[#19191b] py-1.5 font-mono font-medium tabular-nums text-[#ededed] ${
-                              kind === "doubly" ? "px-2 text-[13px]" : "px-3 text-sm"
+                              kind === "doubly"
+                                ? "px-1.5 text-xs sm:px-2 sm:text-[13px]"
+                                : "px-2 text-xs sm:px-3 sm:text-sm"
                             }`}
                           >
                             {node.val}
                           </div>
                           <div
                             className={`flex items-center border-l border-[#ededed]/[0.08] bg-[#141415] font-mono text-[#93939a] ${
-                              kind === "doubly" ? "px-1 text-[11px]" : "px-1.5 text-xs"
+                              kind === "doubly"
+                                ? "px-1 text-[10px] sm:text-[11px]"
+                                : "px-1 text-[11px] sm:px-1.5 sm:text-xs"
                             }`}
                           >
                             next
@@ -491,18 +512,20 @@ function LinkedListVisualizer({ kind }: { kind: "singly" | "doubly" | "circular"
                         (kind === "doubly" ? (
                           <ArrowLeftRight className="h-3 w-3 shrink-0 text-[#60a5fa]" strokeWidth={1.5} />
                         ) : (
-                          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#60a5fa]" strokeWidth={1.5} />
+                          <ArrowRight className="h-3 w-3 shrink-0 text-[#60a5fa] sm:h-3.5 sm:w-3.5" strokeWidth={1.5} />
                         ))}
                     </React.Fragment>
                   ))}
                 </AnimatePresence>
                 <ArrowRight
-                  className={`shrink-0 text-[#93939a] ${kind === "doubly" ? "h-3 w-3" : "h-3.5 w-3.5"}`}
+                  className={`shrink-0 text-[#93939a] ${kind === "doubly" ? "h-3 w-3" : "h-3 w-3 sm:h-3.5 sm:w-3.5"}`}
                   strokeWidth={1.5}
                 />
                 <span
-                  className={`shrink-0 rounded-md border border-dashed border-[#ededed]/20 py-1.5 font-mono text-[#a1a1a6] ${
-                    kind === "doubly" ? "px-1.5 text-[11px]" : "px-2 text-xs"
+                  className={`shrink-0 rounded-md border border-dashed border-[#ededed]/20 py-1 font-mono text-[#a1a1a6] sm:py-1.5 ${
+                    kind === "doubly"
+                      ? "px-1 text-[10px] sm:px-1.5 sm:text-[11px]"
+                      : "px-1.5 text-[11px] sm:px-2 sm:text-xs"
                   }`}
                 >
                   NULL
@@ -678,7 +701,9 @@ function StackVisualizer() {
   const pushVal = () => {
     if (stack.length >= 12) return setStatus("Stack display cap reached (12 items).");
     const v = Number(valInput);
-    if (!Number.isFinite(v) || valInput.trim() === "") return;
+    if (!Number.isFinite(v) || valInput.trim() === "") {
+      return setStatus("Enter a valid numeric value to push.");
+    }
     setStack((p) => [...p, { id: idRef.current++, val: v }]);
     setStatus(`Pushed ${v} onto TOP of stack.`);
   };
@@ -753,10 +778,18 @@ function StackVisualizer() {
                   <StudioBtn
                     variant="primary"
                     onClick={() => {
-                      const parsed = parseNumberList(bulkInput, { maxCount: 12 });
+                      const parsed = parseNumberList(bulkInput, {
+                        min: -9999,
+                        max: 9999,
+                        maxCount: 12,
+                      });
+                      if (!parsed.values.length) {
+                        return setStatus("Enter valid comma-separated numbers to load stack.");
+                      }
                       setStack(makeKeyed(parsed.values, idRef));
                       setBulkInput(parsed.values.join(", "));
-                      setStatus(`Loaded ${parsed.values.length} items onto stack.`);
+                      const extra = parsed.truncated ? " (capped at 12)" : "";
+                      setStatus(`Loaded ${parsed.values.length} items onto stack${extra}.`);
                     }}
                   >
                     Load
@@ -1026,7 +1059,7 @@ function QueueFamilyVisualizer({ kind }: { kind: "queue" | "deque" | "pqueue" })
   if (kind === "pqueue") {
     const hs = pqHeap.length;
     const maxLevel = hs > 0 ? Math.floor(Math.log2(hs)) : 0;
-    const svgH = Math.max(120, 32 + maxLevel * 54 + 32);
+    const svgH = Math.max(132, 32 + maxLevel * 62 + 40);
 
     return (
       <VisualizerWorkspace
@@ -1051,12 +1084,12 @@ function QueueFamilyVisualizer({ kind }: { kind: "queue" | "deque" | "pqueue" })
                       const pos = i - (Math.pow(2, level) - 1);
                       const count = Math.pow(2, level);
                       const x = ((pos + 0.5) / count) * 640;
-                      const y = 28 + level * 54;
+                      const y = 28 + level * 62;
                       const childXY = (ci: number) => {
                         const cl = Math.floor(Math.log2(ci + 1));
                         const cp = ci - (Math.pow(2, cl) - 1);
                         const cc = Math.pow(2, cl);
-                        return { x: ((cp + 0.5) / cc) * 640, y: 28 + cl * 54 };
+                        return { x: ((cp + 0.5) / cc) * 640, y: 28 + cl * 62 };
                       };
                       return (
                         <g key={`pe-${i}`}>
@@ -1088,14 +1121,17 @@ function QueueFamilyVisualizer({ kind }: { kind: "queue" | "deque" | "pqueue" })
                       const pos = i - (Math.pow(2, level) - 1);
                       const count = Math.pow(2, level);
                       const x = ((pos + 0.5) / count) * 640;
-                      const y = 28 + level * 54;
+                      const y = 28 + level * 62;
                       const isRoot = i === 0;
+                      const shortLbl =
+                        node.label.length > 8 ? `${node.label.slice(0, 7)}…` : node.label;
+                      const lblW = Math.max(36, shortLbl.length * 6 + 10);
                       return (
                         <g key={node.id}>
                           <circle
                             cx={x}
                             cy={y}
-                            r={18}
+                            r={17}
                             fill={isRoot ? "#261c0b" : "#19191b"}
                             stroke={isRoot ? "#f59e0b" : "#48484f"}
                             strokeWidth={isRoot ? 2.2 : 1.6}
@@ -1112,14 +1148,23 @@ function QueueFamilyVisualizer({ kind }: { kind: "queue" | "deque" | "pqueue" })
                           >
                             {node.pri}
                           </text>
+                          <rect
+                            x={x - lblW / 2}
+                            y={y + 20}
+                            width={lblW}
+                            height={14}
+                            rx={3}
+                            fill="#0f0f10"
+                          />
                           <text
                             x={x}
-                            y={y + 28}
+                            y={y + 27}
                             textAnchor="middle"
+                            dominantBaseline="central"
                             fill="#93939a"
-                            fontSize="10"
+                            fontSize="9.5"
                           >
-                            {node.label.length > 12 ? `${node.label.slice(0, 11)}…` : node.label}
+                            {shortLbl}
                           </text>
                         </g>
                       );
@@ -1167,14 +1212,20 @@ function QueueFamilyVisualizer({ kind }: { kind: "queue" | "deque" | "pqueue" })
                 <StudioBtn
                   variant={pqMode === "min" ? "primary" : "secondary"}
                   className="flex-1"
-                  onClick={() => setPqMode("min")}
+                  onClick={() => {
+                    setPqMode("min");
+                    setStatus("Switched to Min-Priority Heap (lowest key extracts first).");
+                  }}
                 >
                   Min-Priority
                 </StudioBtn>
                 <StudioBtn
                   variant={pqMode === "max" ? "primary" : "secondary"}
                   className="flex-1"
-                  onClick={() => setPqMode("max")}
+                  onClick={() => {
+                    setPqMode("max");
+                    setStatus("Switched to Max-Priority Heap (highest key extracts first).");
+                  }}
                 >
                   Max-Priority
                 </StudioBtn>
@@ -1184,18 +1235,25 @@ function QueueFamilyVisualizer({ kind }: { kind: "queue" | "deque" | "pqueue" })
             <InspectorBlock
               highlight
               title="Custom Batch Input"
-              description="Format: Label:Priority separated by commas (0 and negatives allowed)."
+              description="Format: Label:Priority separated by commas (0 and negatives allowed, max 12)."
             >
               <StudioInput value={pqBulk} onChange={(e) => setPqBulk(e.target.value)} />
               <StudioBtn
                 variant="primary"
                 className="mt-2 w-full"
                 onClick={() => {
-                  const parsed = parsePriorityBatch(pqBulk).slice(0, 12);
-                  if (parsed.length) {
-                    setPqItems(parsed.map((p) => ({ ...p, id: idRef.current++ })));
-                    setStatus(`Loaded ${parsed.length} prioritized items into ${pqMode}-heap.`);
+                  const { items: parsedAll, defaultedCount } = parsePriorityBatchChecked(pqBulk);
+                  if (!parsedAll.length) {
+                    return setStatus("Enter valid Label:Priority pairs (e.g. TaskA:3, TaskB:0).");
                   }
+                  const parsed = parsedAll.slice(0, 12);
+                  setPqItems(parsed.map((p) => ({ ...p, id: idRef.current++ })));
+                  const extra = parsedAll.length > 12 ? " (capped at 12)" : "";
+                  const warn =
+                    defaultedCount > 0
+                      ? ` — ${defaultedCount} invalid priority value(s) defaulted to 1`
+                      : "";
+                  setStatus(`Loaded ${parsed.length} prioritized items into ${pqMode}-heap${extra}${warn}.`);
                 }}
               >
                 Load Items
@@ -1222,9 +1280,16 @@ function QueueFamilyVisualizer({ kind }: { kind: "queue" | "deque" | "pqueue" })
                   variant="primary"
                   className="flex-1"
                   onClick={() => {
-                    if (!pqName.trim()) return;
-                    const parsedPri = pqPri.trim() === "" ? 0 : Number(pqPri);
-                    if (!Number.isFinite(parsedPri)) return;
+                    if (pqItems.length >= 12) {
+                      return setStatus("Priority queue reached display cap of 12 items.");
+                    }
+                    if (!pqName.trim()) {
+                      return setStatus("Enter an item label before inserting.");
+                    }
+                    const parsedPri = Number(pqPri);
+                    if (pqPri.trim() === "" || !Number.isFinite(parsedPri)) {
+                      return setStatus("Enter a valid numeric priority.");
+                    }
                     setPqItems((prev) => [
                       ...prev,
                       { id: idRef.current++, label: pqName.trim(), pri: parsedPri },
@@ -1327,16 +1392,24 @@ int next = minHeap.poll(); // 1 in O(log n)`}
       }
       inspector={
         <>
-          <InspectorBlock highlight title="Custom Sequence" description="Enter comma-separated values.">
+          <InspectorBlock highlight title="Custom Sequence" description="Enter comma-separated values (max 12).">
             <div className="flex gap-2">
               <StudioInput value={bulkInput} onChange={(e) => setBulkInput(e.target.value)} />
               <StudioBtn
                 variant="primary"
                 onClick={() => {
-                  const parsed = parseNumberList(bulkInput, { maxCount: 12 });
+                  const parsed = parseNumberList(bulkInput, {
+                    min: -9999,
+                    max: 9999,
+                    maxCount: 12,
+                  });
+                  if (!parsed.values.length) {
+                    return setStatus("Enter valid comma-separated numbers to load.");
+                  }
                   setItems(makeKeyed(parsed.values, idRef));
                   setBulkInput(parsed.values.join(", "));
-                  setStatus(`Loaded ${parsed.values.length} items.`);
+                  const extra = parsed.truncated ? " (capped at 12)" : "";
+                  setStatus(`Loaded ${parsed.values.length} items${extra}.`);
                 }}
               >
                 Load
@@ -1355,8 +1428,13 @@ int next = minHeap.poll(); // 1 in O(log n)`}
                 <StudioBtn
                   variant="primary"
                   onClick={() => {
+                    if (items.length >= 12) {
+                      return setStatus("Queue reached display cap of 12 items.");
+                    }
                     const v = Number(valInput);
-                    if (!Number.isFinite(v) || valInput.trim() === "") return;
+                    if (!Number.isFinite(v) || valInput.trim() === "") {
+                      return setStatus("Enter a valid numeric value to enqueue.");
+                    }
                     setItems((p) => [...p, { id: idRef.current++, val: v }]);
                     setStatus(`Enqueued ${v} at REAR.`);
                   }}
@@ -1394,11 +1472,15 @@ int next = minHeap.poll(); // 1 in O(log n)`}
                 <StudioBtn
                   variant="primary"
                   onClick={() => {
-                    const v = Number(valInput);
-                    if (Number.isFinite(v) && valInput.trim() !== "") {
-                      setItems((p) => [{ id: idRef.current++, val: v }, ...p]);
-                      setStatus(`Added ${v} at FRONT.`);
+                    if (items.length >= 12) {
+                      return setStatus("Deque reached display cap of 12 items.");
                     }
+                    const v = Number(valInput);
+                    if (!Number.isFinite(v) || valInput.trim() === "") {
+                      return setStatus("Enter a valid numeric value.");
+                    }
+                    setItems((p) => [{ id: idRef.current++, val: v }, ...p]);
+                    setStatus(`Added ${v} at FRONT.`);
                   }}
                 >
                   Add Front
@@ -1406,11 +1488,15 @@ int next = minHeap.poll(); // 1 in O(log n)`}
                 <StudioBtn
                   variant="primary"
                   onClick={() => {
-                    const v = Number(valInput);
-                    if (Number.isFinite(v) && valInput.trim() !== "") {
-                      setItems((p) => [...p, { id: idRef.current++, val: v }]);
-                      setStatus(`Added ${v} at REAR.`);
+                    if (items.length >= 12) {
+                      return setStatus("Deque reached display cap of 12 items.");
                     }
+                    const v = Number(valInput);
+                    if (!Number.isFinite(v) || valInput.trim() === "") {
+                      return setStatus("Enter a valid numeric value.");
+                    }
+                    setItems((p) => [...p, { id: idRef.current++, val: v }]);
+                    setStatus(`Added ${v} at REAR.`);
                   }}
                 >
                   Add Rear
@@ -1434,6 +1520,16 @@ int next = minHeap.poll(); // 1 in O(log n)`}
                   }}
                 >
                   Remove Rear
+                </StudioBtn>
+                <StudioBtn
+                  variant="secondary"
+                  className="col-span-2"
+                  onClick={() => {
+                    setItems([]);
+                    setStatus("Cleared deque.");
+                  }}
+                >
+                  Clear
                 </StudioBtn>
               </div>
             )}

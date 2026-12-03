@@ -71,6 +71,48 @@ function readInitialRecentTopics(): TopicId[] {
   return DEFAULT_RECENT_TOPICS;
 }
 
+class VisualizerErrorBoundary extends React.Component<
+  { onResetHome: () => void; children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { onResetHome: () => void; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: "" };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error.message || "Unexpected visualization error." };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-2xl border border-[#e5484d]/35 bg-[#19191b] p-6 text-center">
+          <h2 className="text-base font-medium text-[#ededed]">Visualizer encountered an error</h2>
+          <p className="mt-2 font-mono text-xs text-[#f87171]">{this.state.message}</p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, message: "" })}
+              className="inline-flex h-9 items-center rounded-lg border border-[#ededed]/[0.14] bg-[#232325] px-4 text-xs font-medium text-[#ededed] hover:bg-[#2b2b2e] cursor-pointer"
+            >
+              Retry visualizer
+            </button>
+            <button
+              type="button"
+              onClick={this.props.onResetHome}
+              className="inline-flex h-9 items-center rounded-lg bg-[#f59e0b] px-4 text-xs font-medium text-[#141415] hover:bg-[#fbbf24] cursor-pointer"
+            >
+              Back to Overview
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function BrandMark() {
   return (
     <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -502,7 +544,12 @@ export function App() {
                   </div>
                 </div>
 
-                {renderActiveVisualizer()}
+                <VisualizerErrorBoundary
+                  key={currentMeta?.id ?? "home"}
+                  onResetHome={() => navigateTopic("home")}
+                >
+                  {renderActiveVisualizer()}
+                </VisualizerErrorBoundary>
               </div>
             )}
           </div>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ConceptNotesGrid,
   MorphingPillTabs,
@@ -14,6 +14,19 @@ import {
 } from "../components/ui/input-helpers";
 import { usePlayback } from "../hooks/usePlayback";
 import {
+  avlBF,
+  buildAVLSequence,
+  buildLevelOrderTree,
+  cloneAVL,
+  containsAVL,
+  deleteRawNoBalance,
+  insertRawNoBalance,
+  rebalanceWithSteps,
+  type AVLNode,
+  type AVLStep,
+  type TreeNodeData,
+} from "../lib/algorithms/trees";
+import {
   buildExprTreeFromPostfix,
   buildExprTreeFromPrefix,
   evaluateExprTree,
@@ -23,18 +36,11 @@ import {
 } from "../lib/parsers";
 import type { TopicId } from "../data/syllabus";
 
-interface TreeNodeData {
-  id: string;
-  label: string;
-  bf?: number;
-  height?: number;
-  left?: TreeNodeData | null;
-  right?: TreeNodeData | null;
-}
-
 interface PositionedNode {
   id: string;
   label: string;
+  shortLabel: string;
+  pillW: number;
   x: number;
   y: number;
   bf?: number;
@@ -42,27 +48,35 @@ interface PositionedNode {
   parentId?: string;
 }
 
+function formatNodeText(label: string): { shortLabel: string; pillW: number } {
+  const shortLabel = label.length > 10 ? `${label.slice(0, 9)}…` : label;
+  const pillW = Math.max(38, Math.round(shortLabel.length * 7.5 + 14));
+  return { shortLabel, pillW };
+}
+
 /**
  * In-order x-slot binary tree layout: guarantees minimum horizontal spacing so
- * deep or skewed trees never overlap regardless of depth.
+ * deep, skewed, or wide-labeled trees never overlap regardless of depth.
  */
 function layoutBinaryTree(root: TreeNodeData | null, showBF = false, yGap = 68) {
   const nodes: PositionedNode[] = [];
   const edges: { x1: number; y1: number; x2: number; y2: number }[] = [];
-  if (!root) return { nodes, edges, width: 680, height: 260 };
+  if (!root) return { nodes, edges, width: 680, height: 260, rootX: 340, totalCount: 0 };
 
   let totalCount = 0;
-  function countNodes(n: TreeNodeData | null | undefined) {
+  let maxPillW = 38;
+  function scan(n: TreeNodeData | null | undefined) {
     if (!n) return;
     totalCount++;
-    countNodes(n.left);
-    countNodes(n.right);
+    maxPillW = Math.max(maxPillW, formatNodeText(n.label).pillW);
+    scan(n.left);
+    scan(n.right);
   }
-  countNodes(root);
+  scan(root);
 
-  const minSlotW = showBF ? 76 : 56;
-  const padX = 48;
-  const width = Math.max(680, totalCount * minSlotW + padX * 2);
+  const minSlotW = Math.max(showBF ? 76 : 56, maxPillW + (showBF ? 42 : 16));
+  const padX = Math.max(48, Math.ceil(maxPillW / 2) + 20);
+  const width = Math.max(640, totalCount * minSlotW + padX * 2);
   const slotStep = totalCount > 1 ? (width - padX * 2) / (totalCount - 1) : 0;
 
   let slotCursor = 0;
@@ -74,9 +88,12 @@ function layoutBinaryTree(root: TreeNodeData | null, showBF = false, yGap = 68) 
     const x = totalCount === 1 ? width / 2 : padX + slotCursor * slotStep;
     const y = 36 + depth * yGap;
     slotCursor++;
+    const { shortLabel, pillW } = formatNodeText(node.label);
     const positioned: PositionedNode = {
       id: node.id,
       label: node.label,
+      shortLabel,
+      pillW,
       x,
       y,
       bf: node.bf,
@@ -100,7 +117,15 @@ function layoutBinaryTree(root: TreeNodeData | null, showBF = false, yGap = 68) 
   }
 
   const maxY = nodes.reduce((m, n) => Math.max(m, n.y), 60);
-  return { nodes, edges, width, height: Math.max(250, maxY + 42) };
+  const rootPos = coordMap.get(root.id);
+  return {
+    nodes,
+    edges,
+    width,
+    height: Math.max(250, maxY + 42),
+    rootX: rootPos ? rootPos.x : width / 2,
+    totalCount,
+  };
 }
 
 function TreeSvgCanvas({
@@ -120,10 +145,22 @@ function TreeSvgCanvas({
   onNodeClick?: (node: PositionedNode) => void;
   selectedId?: string | null;
 }) {
-  const { nodes, edges, width, height } = useMemo(
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const { nodes, edges, width, height, rootX, totalCount } = useMemo(
     () => layoutBinaryTree(root, showBF),
     [root, showBF]
   );
+
+  const minSvgWidth = totalCount > 9 || width > 780 ? Math.min(width, 960) : undefined;
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !root) return;
+    if (el.scrollWidth > el.clientWidth + 4) {
+      const scaledRootX = (rootX / width) * el.scrollWidth;
+      el.scrollLeft = Math.max(0, scaledRootX - el.clientWidth / 2);
+    }
+  }, [root, rootX, width, minSvgWidth]);
 
   if (!root) {
     return (
@@ -134,11 +171,11 @@ function TreeSvgCanvas({
   }
 
   return (
-    <div className="w-full overflow-x-auto">
+    <div ref={scrollRef} className="max-h-[420px] w-full overflow-auto">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="mx-auto w-full max-h-[380px] overflow-visible"
-        style={{ minWidth: width > 720 ? `${Math.min(width, 980)}px` : undefined }}
+        className="mx-auto block w-full overflow-visible"
+        style={minSvgWidth ? { minWidth: `${minSvgWidth}px` } : undefined}
       >
         {edges.map((e, i) => (
           <line
@@ -176,6 +213,9 @@ function TreeSvgCanvas({
             ? "#60a5fa"
             : "#48484f";
 
+          const isCircle = n.pillW <= 40;
+          const bfOffset = isCircle ? 23 : Math.ceil(n.pillW / 2) + 4;
+
           return (
             <g
               key={n.id}
@@ -191,14 +231,28 @@ function TreeSvgCanvas({
               }}
               className={onNodeClick ? "cursor-pointer outline-none" : undefined}
             >
-              <circle
-                cx={n.x}
-                cy={n.y}
-                r={19}
-                fill={fill}
-                stroke={stroke}
-                strokeWidth={isActive || isWarn || isSelected ? 2.4 : 1.8}
-              />
+              <title>{n.label}</title>
+              {isCircle ? (
+                <circle
+                  cx={n.x}
+                  cy={n.y}
+                  r={19}
+                  fill={fill}
+                  stroke={stroke}
+                  strokeWidth={isActive || isWarn || isSelected ? 2.4 : 1.8}
+                />
+              ) : (
+                <rect
+                  x={n.x - n.pillW / 2}
+                  y={n.y - 19}
+                  width={n.pillW}
+                  height={38}
+                  rx={19}
+                  fill={fill}
+                  stroke={stroke}
+                  strokeWidth={isActive || isWarn || isSelected ? 2.4 : 1.8}
+                />
+              )}
               <text
                 x={n.x}
                 y={n.y}
@@ -209,11 +263,11 @@ function TreeSvgCanvas({
                 fontWeight="500"
                 fontFamily="JetBrains Mono, monospace"
               >
-                {n.label}
+                {n.shortLabel}
               </text>
               {showBF && typeof n.bf === "number" && (
                 <text
-                  x={n.x + 23}
+                  x={n.x + bfOffset}
                   y={n.y - 12}
                   fill={Math.abs(n.bf) > 1 ? "#e5484d" : n.bf === 0 ? "#4cc38a" : "#f59e0b"}
                   fontSize="11"
@@ -238,20 +292,10 @@ function TreeBasicsVisualizer() {
   const [arrayInput, setArrayInput] = useState("1, 2, 3, 4, 5, 6, 7");
   const [tokens, setTokens] = useState<(string | null)[]>(["1", "2", "3", "4", "5", "6", "7"]);
   const [selectedId, setSelectedId] = useState<string | null>("idx-0");
+  const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
 
   const { root, analysis, nodeStats } = useMemo(() => {
-    const builtNodes: (TreeNodeData | null)[] = tokens.map((tok, i) =>
-      tok ? { id: `idx-${i}`, label: tok, left: null, right: null } : null
-    );
-    for (let i = 0; i < builtNodes.length; i++) {
-      const node = builtNodes[i];
-      if (!node) continue;
-      const li = 2 * i + 1;
-      const ri = 2 * i + 2;
-      if (li < builtNodes.length) node.left = builtNodes[li];
-      if (ri < builtNodes.length) node.right = builtNodes[ri];
-    }
-    const r = builtNodes[0] ?? null;
+    const r = buildLevelOrderTree(tokens);
 
     let isFull = true;
     let isComplete = true;
@@ -300,12 +344,20 @@ function TreeBasicsVisualizer() {
   }, [tokens]);
 
   const applyInput = (raw: string) => {
-    const parsed = raw
+    const allParsed = raw
       .split(",")
       .map((s) => s.trim())
       .filter((s) => s.length > 0)
-      .slice(0, 15)
       .map((s) => (s.toLowerCase() === "null" || s === "_" ? null : s));
+
+    const truncated = Math.max(0, allParsed.length - 15);
+    const parsed = allParsed.slice(0, 15);
+    const notes: string[] = [];
+    if (truncated > 0) notes.push(`capped to first 15 level-order tokens (${truncated} omitted)`);
+    if (parsed.length > 0 && parsed[0] === null) {
+      notes.push("root is null so the resulting tree is empty");
+    }
+    setInputNotice(notes.length ? `Note: ${notes.join("; ")}.` : undefined);
     setTokens(parsed);
     setSelectedId(parsed[0] ? "idx-0" : null);
   };
@@ -316,6 +368,7 @@ function TreeBasicsVisualizer() {
     <VisualizerWorkspace
       badge={`Nodes: ${analysis.totalNodes} · Height: ${analysis.height}`}
       statusText={`Full BT: ${analysis.isFull ? "Yes" : "No"}  |  Complete BT: ${analysis.isComplete ? "Yes" : "No"}  |  Perfect BT: ${analysis.isPerfect ? "Yes" : "No"}`}
+      notice={inputNotice}
       stage={
         <div className="space-y-4">
           <TreeSvgCanvas
@@ -370,7 +423,7 @@ function TreeBasicsVisualizer() {
           <InspectorBlock
             highlight
             title="Custom Level-Order Tree"
-            description="Comma-separated values in level-order. Use 'null' for missing children."
+            description="Comma-separated values in queue level-order. Use 'null' for missing children (max 15)."
           >
             <StudioInput
               value={arrayInput}
@@ -576,6 +629,7 @@ function buildBSTTraversalSteps(
 function BinaryTreeVisualizer() {
   const [bulkText, setBulkText] = useState("50, 30, 70, 20, 40, 60, 80");
   const [singleVal, setSingleVal] = useState("45");
+  const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
   const [traversalMode, setTraversalMode] = useState<"inorder" | "preorder" | "postorder">(
     "inorder"
   );
@@ -613,6 +667,14 @@ function BinaryTreeVisualizer() {
 
   const handleBulkBuild = () => {
     const parsed = parseNumberList(bulkText, { unique: true, maxCount: 15 });
+    if (!parsed.values.length) {
+      setInputNotice("Enter at least one valid number separated by commas or spaces.");
+      return;
+    }
+    const notes: string[] = [];
+    if (parsed.truncated > 0) notes.push(`capped to first 15 unique keys`);
+    if (parsed.invalidTokens > 0) notes.push(`ignored ${parsed.invalidTokens} invalid token(s)`);
+    setInputNotice(notes.length ? `Input adjusted: ${notes.join("; ")}.` : undefined);
     let r: BSTRec | null = null;
     parsed.values.forEach((v) => {
       r = insertBST(r, v);
@@ -624,7 +686,11 @@ function BinaryTreeVisualizer() {
 
   const traceSingleOp = (op: "insert" | "delete" | "search") => {
     const val = Number(singleVal);
-    if (!Number.isFinite(val) || singleVal.trim() === "") return;
+    if (!Number.isFinite(val) || singleVal.trim() === "") {
+      setInputNotice("Enter a valid numeric key for BST operation.");
+      return;
+    }
+    setInputNotice(undefined);
 
     const beforeSnapshot = cloneBST(bstRoot);
     const trace: TreeStep[] = [];
@@ -790,6 +856,7 @@ function BinaryTreeVisualizer() {
         step={pb.stepIdx}
         totalSteps={Math.max(0, activeSteps.length - 1)}
         statusText={cur.msg}
+        notice={inputNotice}
         badge={activeBadge}
         isPlaying={pb.playing}
         stage={
@@ -883,6 +950,7 @@ function BinaryTreeVisualizer() {
                 <StudioBtn
                   variant="secondary"
                   onClick={() => {
+                    setInputNotice(undefined);
                     setCustomTrace(null);
                     setBstRoot(null);
                   }}
@@ -905,6 +973,7 @@ function BinaryTreeVisualizer() {
                     skew: "10, 20, 30, 40, 50, 60",
                     deep: "25, 15, 50, 10, 22, 35, 70, 4, 12, 18, 24",
                   };
+                  setInputNotice(undefined);
                   setBulkText(map[id]);
                   const nums = parseNumberList(map[id]).values;
                   let r: BSTRec | null = null;
@@ -947,234 +1016,6 @@ function BinaryTreeVisualizer() {
 /* =========================================================
    3. AVL TREE (SHOWS PRE-ROTATION IMBALANCE + INTERMEDIATE DOUBLE ROTATIONS!)
    ========================================================= */
-interface AVLNode {
-  val: number;
-  height: number;
-  left: AVLNode | null;
-  right: AVLNode | null;
-}
-
-function avlH(n: AVLNode | null): number {
-  return n ? n.height : 0;
-}
-function avlBF(n: AVLNode | null): number {
-  return n ? avlH(n.left) - avlH(n.right) : 0;
-}
-function avlUpd(n: AVLNode) {
-  n.height = 1 + Math.max(avlH(n.left), avlH(n.right));
-}
-function cloneAVL(n: AVLNode | null): AVLNode | null {
-  return n
-    ? { val: n.val, height: n.height, left: cloneAVL(n.left), right: cloneAVL(n.right) }
-    : null;
-}
-function rotRight(y: AVLNode): AVLNode {
-  const x = y.left!;
-  const t2 = x.right;
-  x.right = y;
-  y.left = t2;
-  avlUpd(y);
-  avlUpd(x);
-  return x;
-}
-function rotLeft(x: AVLNode): AVLNode {
-  const y = x.right!;
-  const t2 = y.left;
-  y.left = x;
-  x.right = t2;
-  avlUpd(x);
-  avlUpd(y);
-  return y;
-}
-
-function containsAVL(n: AVLNode | null, val: number): boolean {
-  if (!n) return false;
-  if (n.val === val) return true;
-  return val < n.val ? containsAVL(n.left, val) : containsAVL(n.right, val);
-}
-
-function insertRawNoBalance(n: AVLNode | null, val: number): AVLNode {
-  if (!n) return { val, height: 1, left: null, right: null };
-  if (val < n.val) n.left = insertRawNoBalance(n.left, val);
-  else if (val > n.val) n.right = insertRawNoBalance(n.right, val);
-  avlUpd(n);
-  return n;
-}
-
-function deleteRawNoBalance(n: AVLNode | null, val: number): AVLNode | null {
-  if (!n) return null;
-  if (val < n.val) n.left = deleteRawNoBalance(n.left, val);
-  else if (val > n.val) n.right = deleteRawNoBalance(n.right, val);
-  else {
-    if (!n.left || !n.right) return n.left || n.right;
-    let min = n.right;
-    while (min.left) min = min.left;
-    n.val = min.val;
-    n.right = deleteRawNoBalance(n.right, min.val);
-  }
-  avlUpd(n);
-  return n;
-}
-
-/** Find deepest unbalanced node (|BF| > 1) */
-function findDeepestUnbalanced(n: AVLNode | null): AVLNode | null {
-  if (!n) return null;
-  const leftU = findDeepestUnbalanced(n.left);
-  if (leftU) return leftU;
-  const rightU = findDeepestUnbalanced(n.right);
-  if (rightU) return rightU;
-  return Math.abs(avlBF(n)) > 1 ? n : null;
-}
-
-/** Replace node with val === targetVal using transformer and recompute ancestor heights */
-function transformNode(
-  n: AVLNode | null,
-  targetVal: number,
-  fn: (target: AVLNode) => AVLNode
-): AVLNode | null {
-  if (!n) return null;
-  if (n.val === targetVal) return fn(n);
-  if (targetVal < n.val) n.left = transformNode(n.left, targetVal, fn);
-  else n.right = transformNode(n.right, targetVal, fn);
-  avlUpd(n);
-  return n;
-}
-
-interface AVLStep {
-  root: AVLNode | null;
-  active: string[];
-  visited: string[];
-  warn: string[];
-  msg: string;
-}
-
-function rebalanceWithSteps(rawRoot: AVLNode | null, actionLabel: string): {
-  finalRoot: AVLNode | null;
-  steps: AVLStep[];
-} {
-  let cur = cloneAVL(rawRoot);
-  const steps: AVLStep[] = [];
-  let guard = 0;
-
-  while (guard++ < 10) {
-    const unbalanced = findDeepestUnbalanced(cur);
-    if (!unbalanced) break;
-
-    const uVal = unbalanced.val;
-    const bf = avlBF(unbalanced);
-
-    // 1. Show imbalanced state BEFORE rotating
-    steps.push({
-      root: cloneAVL(cur),
-      active: [],
-      visited: [],
-      warn: [`avl-${uVal}`],
-      msg: `${actionLabel} caused imbalance at node ${uVal} (BF = ${bf > 0 ? `+${bf}` : bf}).`,
-    });
-
-    if (bf > 1 && avlBF(unbalanced.left) >= 0) {
-      // LL -> single Right Rotation
-      cur = transformNode(cur, uVal, (t) => rotRight(t));
-      steps.push({
-        root: cloneAVL(cur),
-        active: [],
-        visited: [`avl-${uVal}`],
-        warn: [],
-        msg: `LL case at ${uVal} -> Right Rotate to restore balance.`,
-      });
-    } else if (bf < -1 && avlBF(unbalanced.right) <= 0) {
-      // RR -> single Left Rotation
-      cur = transformNode(cur, uVal, (t) => rotLeft(t));
-      steps.push({
-        root: cloneAVL(cur),
-        active: [],
-        visited: [`avl-${uVal}`],
-        warn: [],
-        msg: `RR case at ${uVal} -> Left Rotate to restore balance.`,
-      });
-    } else if (bf > 1 && avlBF(unbalanced.left) < 0) {
-      // LR -> Left Rotate left child, THEN Right Rotate node
-      const childVal = unbalanced.left!.val;
-      cur = transformNode(cur, uVal, (t) => {
-        t.left = rotLeft(t.left!);
-        avlUpd(t);
-        return t;
-      });
-      steps.push({
-        root: cloneAVL(cur),
-        active: [`avl-${childVal}`],
-        visited: [],
-        warn: [`avl-${uVal}`],
-        msg: `LR step 1/2: Left Rotate child ${childVal} (converting LR -> LL).`,
-      });
-      cur = transformNode(cur, uVal, (t) => rotRight(t));
-      steps.push({
-        root: cloneAVL(cur),
-        active: [],
-        visited: [`avl-${uVal}`],
-        warn: [],
-        msg: `LR step 2/2: Right Rotate ${uVal} to restore balance.`,
-      });
-    } else if (bf < -1 && avlBF(unbalanced.right) > 0) {
-      // RL -> Right Rotate right child, THEN Left Rotate node
-      const childVal = unbalanced.right!.val;
-      cur = transformNode(cur, uVal, (t) => {
-        t.right = rotRight(t.right!);
-        avlUpd(t);
-        return t;
-      });
-      steps.push({
-        root: cloneAVL(cur),
-        active: [`avl-${childVal}`],
-        visited: [],
-        warn: [`avl-${uVal}`],
-        msg: `RL step 1/2: Right Rotate child ${childVal} (converting RL -> RR).`,
-      });
-      cur = transformNode(cur, uVal, (t) => rotLeft(t));
-      steps.push({
-        root: cloneAVL(cur),
-        active: [],
-        visited: [`avl-${uVal}`],
-        warn: [],
-        msg: `RL step 2/2: Left Rotate ${uVal} to restore balance.`,
-      });
-    }
-  }
-
-  return { finalRoot: cur, steps };
-}
-
-function buildAVLSequence(vals: number[]): AVLStep[] {
-  let root: AVLNode | null = null;
-  const out: AVLStep[] = [
-    {
-      root: null,
-      active: [],
-      visited: [],
-      warn: [],
-      msg: `Ready to build AVL tree for [${vals.join(", ")}].`,
-    },
-  ];
-  for (const v of vals) {
-    if (containsAVL(root, v)) continue;
-    const raw = insertRawNoBalance(cloneAVL(root), v);
-    const { finalRoot, steps: rotSteps } = rebalanceWithSteps(raw, `Inserting ${v}`);
-    if (rotSteps.length === 0) {
-      out.push({
-        root: cloneAVL(raw),
-        active: [`avl-${v}`],
-        visited: [],
-        warn: [],
-        msg: `Inserted ${v} — all balance factors remain within [-1, +1].`,
-      });
-    } else {
-      out.push(...rotSteps);
-    }
-    root = finalRoot;
-  }
-  return out;
-}
-
 function avlToVisual(n: AVLNode | null): TreeNodeData | null {
   if (!n) return null;
   return {
@@ -1190,6 +1031,7 @@ function avlToVisual(n: AVLNode | null): TreeNodeData | null {
 function AVLTreeVisualizer() {
   const [bulkInput, setBulkInput] = useState("3, 2, 1, 4, 5, 6, 7, 8, 9");
   const [singleVal, setSingleVal] = useState("10");
+  const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
   const [steps, setSteps] = useState<AVLStep[]>(() =>
     buildAVLSequence([3, 2, 1, 4, 5, 6, 7, 8, 9])
   );
@@ -1205,7 +1047,14 @@ function AVLTreeVisualizer() {
 
   const buildFromInput = (raw = bulkInput) => {
     const parsed = parseNumberList(raw, { unique: true, maxCount: 15 });
-    if (!parsed.values.length) return;
+    if (!parsed.values.length) {
+      setInputNotice("Enter at least one valid number separated by commas or spaces.");
+      return;
+    }
+    const notes: string[] = [];
+    if (parsed.truncated > 0) notes.push(`capped to first 15 unique keys`);
+    if (parsed.invalidTokens > 0) notes.push(`ignored ${parsed.invalidTokens} invalid token(s)`);
+    setInputNotice(notes.length ? `Input adjusted: ${notes.join("; ")}.` : undefined);
     setBulkInput(parsed.values.join(", "));
     setSteps(buildAVLSequence(parsed.values));
     setSeqVersion((v) => v + 1);
@@ -1214,7 +1063,11 @@ function AVLTreeVisualizer() {
 
   const singleOp = (op: "insert" | "delete") => {
     const v = Number(singleVal);
-    if (!Number.isFinite(v) || singleVal.trim() === "") return;
+    if (!Number.isFinite(v) || singleVal.trim() === "") {
+      setInputNotice("Enter a valid numeric key.");
+      return;
+    }
+    setInputNotice(undefined);
     const base = cloneAVL(steps[pb.stepIdx]?.root ?? null);
     const prefix = steps.slice(0, pb.stepIdx + 1);
 
@@ -1294,6 +1147,7 @@ function AVLTreeVisualizer() {
       step={pb.stepIdx}
       totalSteps={Math.max(0, steps.length - 1)}
       statusText={cur.msg}
+      notice={inputNotice}
       badge="AVL Self-Balancing"
       isPlaying={pb.playing}
       stage={
@@ -1364,16 +1218,18 @@ function AVLTreeVisualizer() {
             <PresetRow
               presets={[
                 { id: "seq", label: "3,2,1,4,5,6,7,8,9" },
+                { id: "ll", label: "LL Case (30,20,10)" },
+                { id: "rr", label: "RR Case (10,20,30)" },
                 { id: "lr", label: "LR Case (30,10,20)" },
                 { id: "rl", label: "RL Case (10,30,20)" },
-                { id: "ll", label: "LL Case (30,20,10)" },
               ]}
               onSelect={(id) => {
                 const map: Record<string, string> = {
                   seq: "3, 2, 1, 4, 5, 6, 7, 8, 9",
+                  ll: "30, 20, 10",
+                  rr: "10, 20, 30",
                   lr: "30, 10, 20",
                   rl: "10, 30, 20",
-                  ll: "30, 20, 10",
                 };
                 setBulkInput(map[id]);
                 buildFromInput(map[id]);

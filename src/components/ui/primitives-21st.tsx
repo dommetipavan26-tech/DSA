@@ -339,7 +339,7 @@ export function ConceptNotesGrid({
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <div className="rounded-2xl border border-[#ededed]/[0.08] bg-[#19191b] p-5">
+      <div className="min-w-0 rounded-2xl border border-[#ededed]/[0.08] bg-[#19191b] p-4 sm:p-5">
         <h3 className="text-sm font-medium text-[#ededed]">Concept &amp; intuition</h3>
         <p className="mt-2 text-sm leading-relaxed text-[#a1a1a6]">{intuition}</p>
         <ul className="mt-4 space-y-2 text-xs leading-relaxed text-[#a1a1a6]">
@@ -352,7 +352,7 @@ export function ConceptNotesGrid({
         </ul>
       </div>
 
-      <div className="flex flex-col justify-between rounded-2xl border border-[#ededed]/[0.08] bg-[#19191b] p-5">
+      <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-[#ededed]/[0.08] bg-[#19191b] p-4 sm:p-5">
         <div>
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-medium text-[#ededed]">

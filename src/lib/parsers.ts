@@ -51,8 +51,12 @@ export function parseNumberList(
   return { values, truncated, droppedOutOfRange, invalidTokens };
 }
 
-export function parsePriorityBatch(raw: string): { label: string; pri: number }[] {
-  return raw
+export function parsePriorityBatchChecked(raw: string): {
+  items: { label: string; pri: number }[];
+  defaultedCount: number;
+} {
+  let defaultedCount = 0;
+  const items = raw
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean)
@@ -64,11 +68,19 @@ export function parsePriorityBatch(raw: string): { label: string; pri: number }[
       const lbl = pair.slice(0, colonIdx).trim();
       const priStr = pair.slice(colonIdx + 1).trim();
       const parsed = priStr === "" ? NaN : Number(priStr);
+      if (!Number.isFinite(parsed)) {
+        defaultedCount++;
+      }
       return {
         label: lbl || "Task",
         pri: Number.isFinite(parsed) ? parsed : 1,
       };
     });
+  return { items, defaultedCount };
+}
+
+export function parsePriorityBatch(raw: string): { label: string; pri: number }[] {
+  return parsePriorityBatchChecked(raw).items;
 }
 
 export interface PostfixEvalStep {
@@ -140,6 +152,16 @@ export function buildPostfixEvalSteps(expr: string): PostfixEvalStep[] {
           : tok === "/"
           ? Math.trunc(a / b)
           : Math.pow(a, b);
+      if (!Number.isFinite(res)) {
+        steps.push({
+          stack: [...s, a, b],
+          tokenIdx: idx,
+          tokens,
+          msg: `Error: Arithmetic overflow or undefined result for (${a} ${tok} ${b}).`,
+          isError: true,
+        });
+        return steps;
+      }
       s.push(res);
       steps.push({
         stack: [...s],
@@ -212,13 +234,25 @@ export function infixToPostfixChecked(expr: string): { tokens: string[]; error?:
 
   const out: string[] = [];
   const ops: string[] = [];
+  let expectOperand = true;
 
   for (const t of tokens) {
     if (/^[A-Za-z0-9]+(?:\.[0-9]+)?$/.test(t)) {
+      if (!expectOperand) {
+        return { tokens: [], error: `Missing operator before "${t}".` };
+      }
       out.push(t);
+      expectOperand = false;
     } else if (t === "(") {
+      if (!expectOperand) {
+        return { tokens: [], error: 'Missing operator before "(".' };
+      }
       ops.push(t);
+      expectOperand = true;
     } else if (t === ")") {
+      if (expectOperand) {
+        return { tokens: [], error: 'Invalid expression before ")".' };
+      }
       while (ops.length && ops[ops.length - 1] !== "(") {
         out.push(ops.pop()!);
       }
@@ -226,7 +260,17 @@ export function infixToPostfixChecked(expr: string): { tokens: string[]; error?:
         return { tokens: [], error: "Unmatched closing parenthesis ')'." };
       }
       ops.pop();
+      expectOperand = false;
     } else if (EXPR_OPS.has(t)) {
+      if (expectOperand) {
+        return {
+          tokens: [],
+          error:
+            t === "-"
+              ? "Unary '-' is not supported in binary expression trees; write (0 - x) instead."
+              : `Unexpected operator "${t}" — expected an operand.`,
+        };
+      }
       const isRightAssoc = t === "^";
       while (ops.length && ops[ops.length - 1] !== "(") {
         const top = ops[ops.length - 1];
@@ -239,7 +283,12 @@ export function infixToPostfixChecked(expr: string): { tokens: string[]; error?:
         }
       }
       ops.push(t);
+      expectOperand = true;
     }
+  }
+
+  if (expectOperand) {
+    return { tokens: [], error: "Expression ends with a trailing operator." };
   }
 
   while (ops.length) {
@@ -316,6 +365,9 @@ export function evaluateExprTree(
         : node.label === "/"
         ? Number((lv / rv).toFixed(4))
         : Math.pow(lv, rv);
+    if (!Number.isFinite(res)) {
+      throw new Error(`Numeric overflow evaluating (${lv} ${node.label} ${rv})`);
+    }
     steps.push(`${lv} ${node.label} ${rv} = ${res}`);
     return res;
   }
@@ -391,30 +443,47 @@ export interface ParsedGraph {
   hasNegativeWeights: boolean;
 }
 
-export function parseEdgeListText(text: string, directed = false): ParsedGraph | null {
+export function parseEdgeListTextChecked(
+  text: string,
+  directed = false
+): { graph: ParsedGraph | null; invalidTokens: string[]; selfLoops: number } {
   const parts = text
     .split(/[,\n]+/)
     .map((s) => s.trim())
     .filter(Boolean);
-  if (!parts.length) return null;
+  if (!parts.length) return { graph: null, invalidTokens: [], selfLoops: 0 };
 
   const vertSet = new Set<string>();
   const edgeMap = new Map<string, { a: string; b: string; w: number }>();
+  const invalidTokens: string[] = [];
+  let selfLoops = 0;
 
   for (const p of parts) {
-    const m = p.match(/^([A-Za-z0-9]+)\s*(?:->|[-–>])\s*([A-Za-z0-9]+)(?:\s*[:=]\s*(-?\d+))?$/);
-    if (!m) continue;
+    const m = p.match(
+      /^([A-Za-z0-9]+)\s*(?:->|[-–>])\s*([A-Za-z0-9]+)(?:\s*[:=]\s*(-?\d+(?:\.\d+)?))?$/
+    );
+    if (!m) {
+      invalidTokens.push(p);
+      continue;
+    }
     const a = m[1].toUpperCase();
     const b = m[2].toUpperCase();
-    if (a === b) continue; // ignore self-loops in simple graph parser
+    if (a === b) {
+      selfLoops++;
+      continue; // ignore self-loops in simple graph parser
+    }
     const w = m[3] !== undefined ? Number(m[3]) : 1;
+    if (!Number.isFinite(w)) {
+      invalidTokens.push(p);
+      continue;
+    }
     vertSet.add(a);
     vertSet.add(b);
     const key = directed ? `${a}->${b}` : [a, b].sort().join("--");
     edgeMap.set(key, { a, b, w });
   }
 
-  if (!vertSet.size) return null;
+  if (!vertSet.size) return { graph: null, invalidTokens, selfLoops };
   const ids = Array.from(vertSet).sort();
   const cx = 315;
   const cy = 152;
@@ -430,10 +499,18 @@ export function parseEdgeListText(text: string, directed = false): ParsedGraph |
   });
   const edges = Array.from(edgeMap.values());
   return {
-    vertices,
-    edges,
-    hasNegativeWeights: edges.some((e) => e.w < 0),
+    graph: {
+      vertices,
+      edges,
+      hasNegativeWeights: edges.some((e) => e.w < 0),
+    },
+    invalidTokens,
+    selfLoops,
   };
+}
+
+export function parseEdgeListText(text: string, directed = false): ParsedGraph | null {
+  return parseEdgeListTextChecked(text, directed).graph;
 }
 
 export function nextAvailableVertexId(existingIds: string[]): string | null {
