@@ -36,11 +36,19 @@ describe("Merge Sort invariants and layout", () => {
     assert.deepEqual(steps[steps.length - 1].arr, expectedMultiset);
   });
 
-  it("handles 12 elements in Divide Tree with zero overlaps and responsive layout", () => {
+  it("starts with only the root array (blank below) and constructs progressively with zero overlaps", () => {
     const arr = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
     const { nodes, steps } = buildMergeTreeData(arr);
     const { cellW, svgWidth } = computeMergeTreeLayout(arr);
-    assert.ok(svgWidth <= 500, `Expected compact 12-item SVG width <= 500, got ${svgWidth}`);
+    assert.ok(svgWidth >= 760, `Expected spacious SVG width >= 760, got ${svgWidth}`);
+
+    // Step 0: only root array visible, no edges or pre-divided nodes
+    assert.equal(steps[0].visibleNodes.length, 1);
+    assert.equal(steps[0].visibleEdges.length, 0);
+
+    // Step 1: divide reveals two children and two divide edges
+    assert.equal(steps[1].visibleNodes.length, 3);
+    assert.equal(steps[1].visibleEdges.length, 2);
 
     const byDepth = new Map<number, typeof nodes>();
     for (const n of nodes) {
@@ -57,14 +65,15 @@ describe("Merge Sort invariants and layout", () => {
     }
 
     const last = steps[steps.length - 1];
+    assert.equal(last.visibleNodes.length, nodes.length);
     assert.ok(nodes.every((n) => last.nodeStates[n.id] === "done"));
   });
 
   it("expands Divide Tree cell width for 4-char negatives and decimals", () => {
     const negLayout = computeMergeTreeLayout([-999, -500, 100, 999]);
     const decLayout = computeMergeTreeLayout([1.234, 5.678, 0.123, 9.876]);
-    assert.ok(negLayout.cellW >= 38);
-    assert.ok(decLayout.cellW >= 44);
+    assert.ok(negLayout.cellW >= 46);
+    assert.ok(decLayout.cellW >= 54);
   });
 });
 

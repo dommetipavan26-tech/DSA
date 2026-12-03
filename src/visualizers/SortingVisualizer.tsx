@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ConceptNotesGrid,
   MorphingPillTabs,
@@ -189,6 +189,8 @@ export function SortingVisualizer({
   const [randomSeed, setRandomSeed] = useState(42);
   const [heapType, setHeapType] = useState<"max" | "min">("max");
   const [mergeView, setMergeView] = useState<"tree" | "bars">("tree");
+  const [mergeFitAll, setMergeFitAll] = useState(false);
+  const mergeScrollRef = useRef<HTMLDivElement>(null);
 
   const barSteps = useMemo(
     () => generateSortSteps(arr, algo, pivotMode, heapType, randomSeed),
@@ -244,8 +246,78 @@ export function SortingVisualizer({
   };
 
   const mergeMaxDepth = Math.max(1, ...mergeTreeData.nodes.map((n) => n.depth));
-  const { cellW, svgWidth: mergeSvgW } = useMemo(() => computeMergeTreeLayout(arr), [arr]);
-  const requiresWideScroll = mergeSvgW > 520;
+  const { cellW, svgWidth: mergeSvgW, rowGap, nodeH } = useMemo(
+    () => computeMergeTreeLayout(arr),
+    [arr]
+  );
+  const mergeSvgH = Math.max(360, (mergeMaxDepth + 1) * rowGap + 24);
+  const visibleNodeSet = useMemo(
+    () => new Set(curMergeStep.visibleNodes),
+    [curMergeStep.visibleNodes]
+  );
+  const visibleEdgeSet = useMemo(
+    () => new Set(curMergeStep.visibleEdges),
+    [curMergeStep.visibleEdges]
+  );
+  const visibleEdgeItems = useMemo(() => {
+    const nodeById = new Map(mergeTreeData.nodes.map((n) => [n.id, n]));
+    const activeEdgeSet = new Set(curMergeStep.activeEdges);
+    const items: Array<{
+      key: string;
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      mx: number;
+      my: number;
+      isActive: boolean;
+      edgeLabel: string;
+    }> = [];
+    for (const node of mergeTreeData.nodes) {
+      if (!visibleNodeSet.has(node.id)) continue;
+      for (const pid of node.parentIds) {
+        const edgeKey = `${pid}->${node.id}`;
+        if (!visibleEdgeSet.has(edgeKey) || !visibleNodeSet.has(pid)) continue;
+        const parent = nodeById.get(pid);
+        if (!parent) continue;
+        const x1 = parent.x * mergeSvgW;
+        const y1 = 30 + parent.depth * rowGap + nodeH / 2 + 2;
+        const x2 = node.x * mergeSvgW;
+        const y2 = 30 + node.depth * rowGap - nodeH / 2 - 3;
+        // Stagger pill offsets on narrow 2-element sibling branches so labels never overlap
+        const t = Math.abs(x2 - x1) < 100 ? (x2 < x1 ? 0.25 : 0.75) : 0.5;
+        items.push({
+          key: edgeKey,
+          x1,
+          y1,
+          x2,
+          y2,
+          mx: x1 + (x2 - x1) * t,
+          my: y1 + (y2 - y1) * t,
+          isActive: activeEdgeSet.has(edgeKey),
+          edgeLabel: node.edgeLabel,
+        });
+      }
+    }
+    return items;
+  }, [mergeTreeData.nodes, visibleNodeSet, visibleEdgeSet, curMergeStep.activeEdges, mergeSvgW, rowGap, nodeH]);
+
+  useEffect(() => {
+    const el = mergeScrollRef.current;
+    if (!el || !isMergeTree || mergeFitAll) return;
+    if (el.scrollWidth <= el.clientWidth + 4) return;
+    const activeNode =
+      mergeTreeData.nodes.find(
+        (n) =>
+          visibleNodeSet.has(n.id) &&
+          (curMergeStep.nodeStates[n.id] === "active" || n.id in curMergeStep.activeChildSlots)
+      ) ?? mergeTreeData.nodes[0];
+    const targetX = activeNode ? activeNode.x : 0.5;
+    el.scrollTo({
+      left: Math.max(0, targetX * el.scrollWidth - el.clientWidth / 2),
+      behavior: pb.stepIdx === 0 ? "auto" : "smooth",
+    });
+  }, [isMergeTree, mergeFitAll, pb.stepIdx, mergeTreeData.nodes, visibleNodeSet, curMergeStep]);
 
   const maxBarLabelChars = Math.max(2, ...curBarStep.arr.map((v) => String(v).length));
   const barMinWidthPx = maxBarLabelChars >= 4 ? 26 : 16;
@@ -288,12 +360,26 @@ export function SortingVisualizer({
         isPlaying={pb.playing}
         stage={
           isMergeTree ? (
-            <div className="space-y-1.5">
-              <div className="overflow-x-auto">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px] text-[#93939a]">
+                <span className="font-mono">
+                  {pb.stepIdx === 0
+                    ? "Step 0 · Waiting to start (tree constructs dynamically)"
+                    : `Nodes constructed: ${curMergeStep.visibleNodes.length} / ${mergeTreeData.nodes.length}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMergeFitAll((v) => !v)}
+                  className="rounded-md border border-[#ededed]/[0.1] bg-[#19191b] px-2 py-0.5 font-mono text-[11px] text-[#a1a1a6] transition-colors hover:border-[#ededed]/[0.2] hover:text-[#ededed] cursor-pointer md:hidden"
+                >
+                  {mergeFitAll ? "Zoom 1:1 (Pan)" : "Fit All"}
+                </button>
+              </div>
+              <div ref={mergeScrollRef} className="overflow-x-auto pb-1">
                 <svg
-                  viewBox={`0 0 ${mergeSvgW} ${Math.max(340, (mergeMaxDepth + 1) * 58 + 20)}`}
+                  viewBox={`0 0 ${mergeSvgW} ${mergeSvgH}`}
                   className="mx-auto block w-full"
-                  style={requiresWideScroll ? { minWidth: `${mergeSvgW}px` } : undefined}
+                  style={mergeFitAll ? undefined : { minWidth: `${Math.min(mergeSvgW, 680)}px` }}
                 >
                   <defs>
                     <marker id="m-arr-slate" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
@@ -304,56 +390,97 @@ export function SortingVisualizer({
                     </marker>
                   </defs>
 
-                  {mergeTreeData.nodes.map((node) =>
-                    node.parentIds.map((pid) => {
-                      const parent = mergeTreeData.nodes.find((p) => p.id === pid);
-                      if (!parent) return null;
-                      const x1 = parent.x * mergeSvgW;
-                      const y1 = 28 + parent.depth * 56 + 14;
-                      const x2 = node.x * mergeSvgW;
-                      const y2 = 28 + node.depth * 56 - 14;
-                      const edgeKey = `${pid}->${node.id}`;
-                      const isActive = curMergeStep.activeEdges.includes(edgeKey);
-                      return (
-                        <g key={`${pid}-${node.id}`}>
-                          <line
-                            x1={x1}
-                            y1={y1}
-                            x2={x2}
-                            y2={y2}
-                            stroke={isActive ? "#f59e0b" : "rgba(237,237,237,0.18)"}
-                            strokeWidth={isActive ? 2 : 1.2}
-                            markerEnd={isActive ? "url(#m-arr-amber)" : "url(#m-arr-slate)"}
-                          />
-                          <text
-                            x={(x1 + x2) / 2}
-                            y={(y1 + y2) / 2}
-                            textAnchor="middle"
-                            fill={isActive ? "#f59e0b" : "#93939a"}
-                            fontSize="9.5"
-                          >
-                            {node.edgeLabel}
-                          </text>
-                        </g>
-                      );
-                    })
+                  {pb.stepIdx === 0 && (
+                    <g>
+                      <rect
+                        x={mergeSvgW / 2 - 124}
+                        y={mergeSvgH / 2 - 14}
+                        width={248}
+                        height={36}
+                        rx={8}
+                        fill="none"
+                        stroke="rgba(237,237,237,0.12)"
+                        strokeDasharray="5 4"
+                      />
+                      <text
+                        x={mergeSvgW / 2}
+                        y={mergeSvgH / 2 + 4}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fill="#85858b"
+                        fontSize="11"
+                        fontFamily="JetBrains Mono, monospace"
+                      >
+                        Press Play or Step to build
+                      </text>
+                    </g>
                   )}
 
+                  {visibleEdgeItems.map((e) => (
+                    <line
+                      key={e.key}
+                      x1={e.x1}
+                      y1={e.y1}
+                      x2={e.x2}
+                      y2={e.y2}
+                      stroke={e.isActive ? "#f59e0b" : "rgba(237,237,237,0.2)"}
+                      strokeWidth={e.isActive ? 2 : 1.3}
+                      markerEnd={e.isActive ? "url(#m-arr-amber)" : "url(#m-arr-slate)"}
+                    />
+                  ))}
+
+                  {visibleEdgeItems
+                    .filter((e) => e.isActive)
+                    .map((e) => (
+                      <g key={`${e.key}-pill`}>
+                        <rect
+                          x={e.mx - 20}
+                          y={e.my - 7}
+                          width={40}
+                          height={14}
+                          rx={4}
+                          fill="#0f0f10"
+                          stroke="rgba(245,158,11,0.45)"
+                          strokeWidth={1}
+                        />
+                        <text
+                          x={e.mx}
+                          y={e.my}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fill="#fbbf24"
+                          fontSize="9"
+                          fontFamily="JetBrains Mono, monospace"
+                        >
+                          {e.edgeLabel}
+                        </text>
+                      </g>
+                    ))}
+
                   {mergeTreeData.nodes.map((node) => {
+                    if (!visibleNodeSet.has(node.id)) return null;
                     const vals = curMergeStep.nodeValues[node.id] ?? node.vals;
                     const state = curMergeStep.nodeStates[node.id] ?? "pending";
                     const activeSlot = curMergeStep.activeChildSlots[node.id];
                     const totalW = vals.length * cellW;
                     const x0 = node.x * mergeSvgW - totalW / 2;
-                    const y0 = 28 + node.depth * 56 - 13;
+                    const y0 = 30 + node.depth * rowGap - nodeH / 2;
                     const stroke =
                       state === "active"
                         ? "#f59e0b"
                         : state === "done"
                         ? "#4cc38a"
-                        : "rgba(237,237,237,0.2)";
+                        : state === "divided"
+                        ? "rgba(96,165,250,0.5)"
+                        : "rgba(237,237,237,0.22)";
                     const fill =
-                      state === "active" ? "#261c0b" : state === "done" ? "#11281d" : "#19191b";
+                      state === "active"
+                        ? "#261c0b"
+                        : state === "done"
+                        ? "#11281d"
+                        : state === "divided"
+                        ? "#131b26"
+                        : "#19191b";
 
                     return (
                       <g key={node.id}>
@@ -361,11 +488,11 @@ export function SortingVisualizer({
                           x={x0}
                           y={y0}
                           width={totalW}
-                          height={26}
-                          rx={5}
+                          height={nodeH}
+                          rx={6}
                           fill={fill}
                           stroke={stroke}
-                          strokeWidth={state === "pending" ? 1.2 : 1.8}
+                          strokeWidth={state === "pending" ? 1.3 : 1.8}
                         />
                         {vals.map((v, idx) => {
                           const isComparedSlot = activeSlot === idx;
@@ -376,9 +503,9 @@ export function SortingVisualizer({
                                   x={x0 + idx * cellW + 1}
                                   y={y0 + 1}
                                   width={cellW - 2}
-                                  height={24}
-                                  rx={3}
-                                  fill="rgba(245,158,11,0.28)"
+                                  height={nodeH - 2}
+                                  rx={4}
+                                  fill="rgba(245,158,11,0.3)"
                                 />
                               )}
                               {idx > 0 && (
@@ -386,18 +513,18 @@ export function SortingVisualizer({
                                   x1={x0 + idx * cellW}
                                   y1={y0}
                                   x2={x0 + idx * cellW}
-                                  y2={y0 + 26}
+                                  y2={y0 + nodeH}
                                   stroke={stroke}
                                   strokeOpacity={0.45}
                                 />
                               )}
                               <text
                                 x={x0 + idx * cellW + cellW / 2}
-                                y={y0 + 13}
+                                y={y0 + nodeH / 2}
                                 textAnchor="middle"
                                 dominantBaseline="central"
                                 fill={isComparedSlot ? "#fde68a" : v === null ? "#93939a" : "#ededed"}
-                                fontSize="11"
+                                fontSize="12"
                                 fontWeight={isComparedSlot ? "600" : "500"}
                                 fontFamily="JetBrains Mono, monospace"
                               >
@@ -411,9 +538,9 @@ export function SortingVisualizer({
                   })}
                 </svg>
               </div>
-              {requiresWideScroll && (
-                <div className="text-center font-mono text-[11px] text-[#93939a] sm:hidden">
-                  Swipe tree horizontally to inspect all columns
+              {!mergeFitAll && (
+                <div className="text-center font-mono text-[11px] text-[#93939a] md:hidden">
+                  Auto-centers active subarray · swipe or tap &ldquo;Fit All&rdquo;
                 </div>
               )}
             </div>
@@ -589,8 +716,9 @@ export function SortingVisualizer({
               isMergeTree
                 ? [
                     { label: "Pending", colorClass: "bg-[#48484f]" },
+                    { label: "Divided", colorClass: "bg-[#60a5fa]" },
                     { label: "Active", colorClass: "bg-[#f59e0b]" },
-                    { label: "Done", colorClass: "bg-[#4cc38a]" },
+                    { label: "Sorted", colorClass: "bg-[#4cc38a]" },
                   ]
                 : barLegend
             }
