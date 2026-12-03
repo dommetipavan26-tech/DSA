@@ -37,9 +37,13 @@ export interface MergeTreeNode {
   edgeLabel: "divide" | "merge";
 }
 
+export type MergeNodeVisualState = "pending" | "divided" | "active" | "done";
+
 export interface MergeTreeStep {
-  nodeStates: Record<string, "pending" | "active" | "done">;
+  nodeStates: Record<string, MergeNodeVisualState>;
   nodeValues: Record<string, (number | null)[]>;
+  visibleNodes: string[];
+  visibleEdges: string[];
   activeEdges: string[];
   activeChildSlots: Record<string, number>;
   msg: string;
@@ -50,7 +54,7 @@ export function buildMergeTreeData(input: number[]) {
   const nodes: MergeTreeNode[] = [];
   const steps: MergeTreeStep[] = [];
   const initValues: Record<string, (number | null)[]> = {};
-  const initStates: Record<string, "pending" | "active" | "done"> = {};
+  const initStates: Record<string, MergeNodeVisualState> = {};
   let uid = 0;
 
   const divideToMerge = new Map<string, string>();
@@ -143,40 +147,69 @@ export function buildMergeTreeData(input: number[]) {
       n.depth = levelMap[n.id];
     });
 
-  const curStates = { ...initStates };
+  const curStates: Record<string, MergeNodeVisualState> = { ...initStates };
   const curValues = Object.fromEntries(Object.entries(initValues).map(([k, v]) => [k, [...v]]));
+  const visibleNodeSet = new Set<string>(nodes[0] ? [nodes[0].id] : []);
+  const visibleEdgeSet = new Set<string>();
   const snapValues = () =>
     Object.fromEntries(Object.entries(curValues).map(([k, v]) => [k, [...v]]));
 
   steps.push({
     nodeStates: { ...curStates },
     nodeValues: snapValues(),
+    visibleNodes: Array.from(visibleNodeSet),
+    visibleEdges: [],
     activeEdges: [],
     activeChildSlots: {},
-    msg: `Initial array (${arr.length} values) ready. Press Play or Step to start divide-and-conquer.`,
+    msg: `Initial array (${arr.length} values) ready. Press Play or Step to begin dividing and merging.`,
   });
 
   function animateNode(divideNode: MergeTreeNode | undefined) {
     if (!divideNode) return;
-    const directChildren = nodes.filter(
-      (n) => n.kind !== "merge" && n.parentIds.includes(divideNode.id)
-    );
-    curStates[divideNode.id] = "active";
-    steps.push({
-      nodeStates: { ...curStates },
-      nodeValues: snapValues(),
-      activeEdges: directChildren.map((c) => `${divideNode.id}->${c.id}`),
-      activeChildSlots: {},
-      msg:
-        divideNode.kind === "leaf"
-          ? `Base case single element [${divideNode.vals[0]}] is trivially sorted.`
-          : `Divide [${divideNode.vals.join(", ")}] into left and right halves.`,
-    });
+    visibleNodeSet.add(divideNode.id);
 
     if (divideNode.kind === "leaf") {
+      curStates[divideNode.id] = "active";
+      steps.push({
+        nodeStates: { ...curStates },
+        nodeValues: snapValues(),
+        visibleNodes: Array.from(visibleNodeSet),
+        visibleEdges: Array.from(visibleEdgeSet),
+        activeEdges: [],
+        activeChildSlots: {},
+        msg: `Base case [${divideNode.vals[0]}] — single element is sorted.`,
+      });
       curStates[divideNode.id] = "done";
       return;
     }
+
+    const directChildren = nodes.filter(
+      (n) => n.kind !== "merge" && n.parentIds.includes(divideNode.id)
+    );
+    const divideEdgeKeys = directChildren.map((c) => `${divideNode.id}->${c.id}`);
+    directChildren.forEach((c) => visibleNodeSet.add(c.id));
+    divideEdgeKeys.forEach((ek) => visibleEdgeSet.add(ek));
+
+    curStates[divideNode.id] = "active";
+    directChildren.forEach((c) => {
+      curStates[c.id] = "active";
+    });
+    steps.push({
+      nodeStates: { ...curStates },
+      nodeValues: snapValues(),
+      visibleNodes: Array.from(visibleNodeSet),
+      visibleEdges: Array.from(visibleEdgeSet),
+      activeEdges: divideEdgeKeys,
+      activeChildSlots: {},
+      msg: `Divide [${divideNode.vals.join(", ")}] into ${directChildren
+        .map((c) => `[${c.vals.join(", ")}]`)
+        .join(" and ")}.`,
+    });
+
+    curStates[divideNode.id] = "divided";
+    directChildren.forEach((c) => {
+      if (curStates[c.id] === "active") curStates[c.id] = "pending";
+    });
 
     directChildren.forEach((c) => animateNode(c));
 
@@ -191,6 +224,9 @@ export function buildMergeTreeData(input: number[]) {
       const rightVals = rightNode?.vals ?? [];
       const mergeEdgeKeys = [`${leftSourceId}->${mergeNode.id}`, `${rightSourceId}->${mergeNode.id}`];
 
+      visibleNodeSet.add(mergeNode.id);
+      mergeEdgeKeys.forEach((ek) => visibleEdgeSet.add(ek));
+
       curStates[mergeNode.id] = "active";
       curValues[mergeNode.id] = mergeNode.vals.map(() => null);
 
@@ -204,9 +240,11 @@ export function buildMergeTreeData(input: number[]) {
         steps.push({
           nodeStates: { ...curStates },
           nodeValues: snapValues(),
+          visibleNodes: Array.from(visibleNodeSet),
+          visibleEdges: Array.from(visibleEdgeSet),
           activeEdges: mergeEdgeKeys,
           activeChildSlots: { [leftSourceId]: i, [rightSourceId]: j },
-          msg: `Compare ${leftVals[i]} and ${rightVals[j]} -> place ${chosen} into merged slot ${k}.`,
+          msg: `Merge: compare ${leftVals[i]} & ${rightVals[j]} -> place ${chosen} at slot ${k}.`,
         });
         if (takeLeft) i++;
         else j++;
@@ -217,9 +255,11 @@ export function buildMergeTreeData(input: number[]) {
         steps.push({
           nodeStates: { ...curStates },
           nodeValues: snapValues(),
+          visibleNodes: Array.from(visibleNodeSet),
+          visibleEdges: Array.from(visibleEdgeSet),
           activeEdges: [`${leftSourceId}->${mergeNode.id}`],
           activeChildSlots: { [leftSourceId]: i },
-          msg: `Copy remaining ${leftVals[i]} from left into merged slot ${k}.`,
+          msg: `Merge: copy remaining ${leftVals[i]} from left into slot ${k}.`,
         });
         i++;
         k++;
@@ -229,9 +269,11 @@ export function buildMergeTreeData(input: number[]) {
         steps.push({
           nodeStates: { ...curStates },
           nodeValues: snapValues(),
+          visibleNodes: Array.from(visibleNodeSet),
+          visibleEdges: Array.from(visibleEdgeSet),
           activeEdges: [`${rightSourceId}->${mergeNode.id}`],
           activeChildSlots: { [rightSourceId]: j },
-          msg: `Copy remaining ${rightVals[j]} from right into merged slot ${k}.`,
+          msg: `Merge: copy remaining ${rightVals[j]} from right into slot ${k}.`,
         });
         j++;
         k++;
@@ -242,6 +284,8 @@ export function buildMergeTreeData(input: number[]) {
       steps.push({
         nodeStates: { ...curStates },
         nodeValues: snapValues(),
+        visibleNodes: Array.from(visibleNodeSet),
+        visibleEdges: Array.from(visibleEdgeSet),
         activeEdges: [],
         activeChildSlots: {},
         msg: `Merged sorted subarray [${mergeNode.vals.join(", ")}].`,
@@ -255,10 +299,12 @@ export function buildMergeTreeData(input: number[]) {
 
 export function computeMergeTreeLayout(arr: number[]) {
   const maxLabelChars = Math.max(2, ...arr.map((v) => String(v).length));
-  const cellW = Math.max(arr.length > 9 ? 24 : 26, Math.round(maxLabelChars * 7.5 + 8));
-  const leafPitch = cellW + 10;
-  const svgWidth = Math.max(360, arr.length * leafPitch + 32);
-  return { cellW, svgWidth };
+  const cellW = Math.max(32, Math.round(maxLabelChars * 8.5 + 12));
+  const leafPitch = cellW + 28;
+  const svgWidth = Math.max(760, arr.length * leafPitch + 72);
+  const rowGap = 72;
+  const nodeH = 30;
+  return { cellW, svgWidth, rowGap, nodeH };
 }
 
 export function generateSortSteps(
