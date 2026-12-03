@@ -211,7 +211,7 @@ export function CollapsibleSidebar({
             aria-controls={navId}
             aria-label={toggleLabel}
             title={toggleLabel}
-            tabIndex={isExpanded && (isPinned || isTapMode) ? 0 : -1}
+            tabIndex={isExpanded ? 0 : -1}
             className={cn(
               "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-150 cursor-pointer",
               isPinned && !isTapMode
@@ -225,7 +225,7 @@ export function CollapsibleSidebar({
           <button
             type="button"
             onClick={() => logo.onClick && handleItemActivate(logo.onClick)}
-            tabIndex={isExpanded && (isPinned || isTapMode) ? 0 : -1}
+            tabIndex={isExpanded ? 0 : -1}
             className="csb-label flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left transition-colors duration-150 hover:text-[var(--sidebar-accent-text)] cursor-pointer"
           >
             <span className="flex h-5 w-5 shrink-0 items-center justify-center">

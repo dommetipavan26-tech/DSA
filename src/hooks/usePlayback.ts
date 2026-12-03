@@ -21,12 +21,19 @@ export function usePlayback({
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(initialSpeed);
   const [prevResetKey, setPrevResetKey] = useState(resetKey);
+  const [skipNextReset, setSkipNextReset] = useState(false);
 
-  // Render-time reset avoids cascading setState-in-effect renders
+  // Render-time reset avoids cascading setState-in-effect renders while preserving explicit jumpTo calls
   if (resetKey !== prevResetKey) {
     setPrevResetKey(resetKey);
-    setStepIdx(0);
-    setPlaying(false);
+    if (skipNextReset) {
+      setSkipNextReset(false);
+    } else {
+      setStepIdx(0);
+      setPlaying(false);
+    }
+  } else if (skipNextReset) {
+    setSkipNextReset(false);
   }
 
   const safeStep = Math.min(stepIdx, Math.max(0, totalSteps));
@@ -76,13 +83,14 @@ export function usePlayback({
 
   const jumpTo = useCallback(
     (idx: number, autoPlay = false) => {
+      setSkipNextReset(true);
       setStepIdx(Math.max(0, Math.min(totalSteps, idx)));
       setPlaying(autoPlay);
     },
     [totalSteps]
   );
 
-  // Global keyboard shortcuts when focus is not inside an editable input
+  // Global keyboard shortcuts when focus is not inside an editable input or interactive button
   useEffect(() => {
     if (!enableKeyboard) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -97,13 +105,23 @@ export function usePlayback({
       ) {
         return;
       }
+      const role = target?.getAttribute("role");
+      const isInteractiveControl =
+        tag === "BUTTON" ||
+        tag === "A" ||
+        role === "button" ||
+        role === "tab" ||
+        role === "slider";
       if (e.key === " " || e.code === "Space") {
+        if (isInteractiveControl) return;
         e.preventDefault();
         togglePlay();
       } else if (e.key === "ArrowLeft") {
+        if (role === "slider" || role === "tab") return;
         e.preventDefault();
         stepBack();
       } else if (e.key === "ArrowRight") {
+        if (role === "slider" || role === "tab") return;
         e.preventDefault();
         stepForward();
       } else if (e.key.toLowerCase() === "r") {

@@ -13,6 +13,15 @@ import {
   StudioSelect,
 } from "../components/ui/input-helpers";
 import { usePlayback } from "../hooks/usePlayback";
+import {
+  buildSeparateChaining,
+  computeHash,
+  HASH_KEY_MAX,
+  HASH_KEY_MIN,
+  nextPrime,
+  type HashFn,
+  type HashMode,
+} from "../lib/algorithms/hashing";
 import { parseNumberList } from "../lib/parsers";
 import type { TopicId } from "../data/syllabus";
 
@@ -219,10 +228,14 @@ function SearchVisualizer({ mode }: { mode: "linear" | "binary" }) {
   });
 
   const applyCustom = () => {
-    const parsed = parseNumberList(arrInput, { maxCount: 14 });
+    const parsed = parseNumberList(arrInput, { min: -9999, max: 9999, maxCount: 14 });
     const t = Number(targetInput);
     if (!parsed.values.length) {
       setInputNotice("Enter at least one valid number separated by commas or spaces.");
+      return;
+    }
+    if (!Number.isFinite(t) || targetInput.trim() === "") {
+      setInputNotice("Enter a valid numeric target value.");
       return;
     }
     const wasUnsorted =
@@ -230,14 +243,26 @@ function SearchVisualizer({ mode }: { mode: "linear" | "binary" }) {
       parsed.values.some((v, idx) => idx > 0 && v < parsed.values[idx - 1]);
     const finalArr =
       mode === "binary" ? [...parsed.values].sort((a, b) => a - b) : parsed.values;
+    const notes: string[] = [];
+    if (wasUnsorted) {
+      notes.push("array auto-sorted ascending because Binary Search requires sorted data");
+    }
+    if (parsed.truncated > 0) notes.push(`capped to first 14 values`);
+    if (parsed.invalidTokens > 0) notes.push(`ignored ${parsed.invalidTokens} non-numeric token(s)`);
+    if (parsed.droppedOutOfRange > 0) notes.push(`ignored values outside [-9999, 9999]`);
     setArr(finalArr);
     setArrInput(finalArr.join(", "));
-    setInputNotice(
-      wasUnsorted
-        ? "Input array was automatically sorted ascending because Binary Search requires sorted data."
-        : undefined
-    );
-    if (Number.isFinite(t) && targetInput.trim() !== "") setTarget(t);
+    setInputNotice(notes.length ? `Input adjusted: ${notes.join("; ")}.` : undefined);
+    setTarget(t);
+    pb.jumpTo(0, true);
+  };
+
+  const scanRecords = () => {
+    if (!recordTarget.trim()) {
+      setInputNotice("Enter a student name (e.g. Kenji) or ID (e.g. 275) to search.");
+      return;
+    }
+    setInputNotice(undefined);
     pb.jumpTo(0, true);
   };
 
@@ -350,13 +375,10 @@ function SearchVisualizer({ mode }: { mode: "linear" | "binary" }) {
                   <StudioInput
                     value={recordTarget}
                     onChange={(e) => setRecordTarget(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && scanRecords()}
                     placeholder="Kenji or 275"
                   />
-                  <StudioBtn
-                    variant="primary"
-                    className="w-full"
-                    onClick={() => pb.jumpTo(0, true)}
-                  >
+                  <StudioBtn variant="primary" className="w-full" onClick={scanRecords}>
                     Scan Records
                   </StudioBtn>
                 </div>
@@ -369,6 +391,7 @@ function SearchVisualizer({ mode }: { mode: "linear" | "binary" }) {
                     { id: "Zoe", label: "Missing (Zoe)" },
                   ]}
                   onSelect={(id) => {
+                    setInputNotice(undefined);
                     setRecordTarget(id);
                     pb.jumpTo(0, true);
                   }}
@@ -440,7 +463,10 @@ function SearchVisualizer({ mode }: { mode: "linear" | "binary" }) {
             }
             keyPoints={
               mode === "linear"
-                ? ["Works on unsorted arrays, linked lists, and object records.", "Worst case checks all n elements."]
+                ? [
+                    "Works on unsorted arrays, linked lists, and object records.",
+                    "Worst case checks all n elements.",
+                  ]
                 : [
                     "Requires a sorted random-access array.",
                     "Even 1 billion elements takes at most 30 comparisons.",
@@ -485,36 +511,6 @@ function SearchVisualizer({ mode }: { mode: "linear" | "binary" }) {
 /* =========================================================
    2. HASHING & COLLISION RESOLUTION
    ========================================================= */
-type HashMode = "chaining" | "linear" | "quadratic" | "double" | "rehashing" | "extendible";
-type HashFn = "division" | "midsquare" | "multiplication";
-
-function computeHash(key: number, size: number, fn: HashFn): number {
-  const k = Math.abs(key);
-  if (fn === "midsquare") {
-    const sq = String(k * k);
-    const mid =
-      sq.length >= 2
-        ? Number(sq.slice(Math.floor(sq.length / 2) - 1, Math.floor(sq.length / 2) + 1))
-        : Number(sq);
-    return mid % size;
-  }
-  if (fn === "multiplication") {
-    const A = 0.6180339887;
-    return Math.floor(size * ((k * A) % 1));
-  }
-  return k % size;
-}
-
-function nextPrime(n: number) {
-  let c = Math.max(2, n);
-  const isP = (x: number) => {
-    for (let i = 2; i * i <= x; i++) if (x % i === 0) return false;
-    return x > 1;
-  };
-  while (!isP(c)) c++;
-  return c;
-}
-
 function HashingVisualizer() {
   const [mode, setMode] = useState<HashMode>("chaining");
   const [hashFn, setHashFn] = useState<HashFn>("division");
@@ -525,6 +521,7 @@ function HashingVisualizer() {
   const [probedSlots, setProbedSlots] = useState<number[]>([]);
   const [foundSlot, setFoundSlot] = useState<number | null>(null);
   const [status, setStatus] = useState("Inspect collisions and probing strategies live.");
+  const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
 
   const { buckets, slots, probeLogs, rehashSteps, finalSize, unplacedKeys } = useMemo(() => {
     let curSize = tableSize;
@@ -535,7 +532,8 @@ function HashingVisualizer() {
       const logs: string[] = [];
       const failed: number[] = [];
       const h2Prime = Math.max(2, size - 2);
-      for (const k of keys) {
+      for (const rawKey of keys) {
+        const k = Math.trunc(rawKey);
         const h1 = computeHash(k, size, hashFn);
         const h2 = 1 + (Math.abs(k) % h2Prime);
         let placed = false;
@@ -573,24 +571,11 @@ function HashingVisualizer() {
     };
 
     if (mode === "chaining") {
-      const b: number[][] = Array.from({ length: curSize }, () => []);
-      const logs: string[] = [];
-      for (const k of keys) {
-        const idx = computeHash(k, curSize, hashFn);
-        if (!b[idx].includes(k)) {
-          const coll = b[idx].length > 0;
-          b[idx].push(k);
-          logs.push(
-            coll
-              ? `Key ${k}: h=${idx} COLLISION -> appended to chain`
-              : `Key ${k}: placed in bucket [${idx}]`
-          );
-        }
-      }
+      const res = buildSeparateChaining(keys, curSize, hashFn);
       return {
-        buckets: b,
+        buckets: res.buckets,
         slots: [],
-        probeLogs: logs,
+        probeLogs: res.logs,
         rehashSteps: resizeHistory,
         finalSize: curSize,
         unplacedKeys: [],
@@ -649,12 +634,13 @@ function HashingVisualizer() {
     let bSeq = 2;
     const dropped: number[] = [];
 
-    for (const k of keys) {
+    for (const rawKey of keys) {
+      const k = Math.trunc(rawKey);
       let placed = false;
       let guard = 0;
       while (guard++ < 6) {
         const mask = (1 << globalDepth) - 1;
-        const dirIdx = Math.abs(k) & mask;
+        const dirIdx = Math.trunc(Math.abs(k)) & mask;
         const target = dir[dirIdx];
         if (target.items.includes(k)) {
           placed = true;
@@ -679,7 +665,7 @@ function HashingVisualizer() {
           b === target ? ((idx & bitMask) === 0 ? splitA : splitB) : b
         );
         oldItems.forEach((item) => {
-          if ((Math.abs(item) & bitMask) === 0) splitA.items.push(item);
+          if ((Math.trunc(Math.abs(item)) & bitMask) === 0) splitA.items.push(item);
           else splitB.items.push(item);
         });
       }
@@ -694,12 +680,58 @@ function HashingVisualizer() {
     setFoundSlot(null);
   };
 
-  const insertSingle = () => {
-    const k = Number(singleKey);
-    if (!Number.isFinite(k) || singleKey.trim() === "") return;
+  const applyBulkKeys = () => {
     clearHighlight();
+    const parsed = parseNumberList(bulkInput, {
+      min: HASH_KEY_MIN,
+      max: HASH_KEY_MAX,
+      unique: true,
+      maxCount: 14,
+    });
+    const ints = parsed.values.filter((n) => Number.isInteger(n));
+    const skippedFloats = parsed.values.length - ints.length;
+    if (!ints.length) {
+      setInputNotice(
+        `Enter valid integer keys between ${HASH_KEY_MIN.toLocaleString()} and ${HASH_KEY_MAX.toLocaleString()}.`
+      );
+      return;
+    }
+    const notes: string[] = [];
+    if (skippedFloats > 0) notes.push(`ignored ${skippedFloats} non-integer value(s)`);
+    if (parsed.droppedOutOfRange > 0) {
+      notes.push(`ignored values outside [${HASH_KEY_MIN}, ${HASH_KEY_MAX}]`);
+    }
+    if (parsed.invalidTokens > 0) notes.push(`ignored ${parsed.invalidTokens} invalid token(s)`);
+    if (parsed.truncated > 0) notes.push(`capped to 14 keys`);
+    setInputNotice(notes.length ? `Input adjusted: ${notes.join("; ")}.` : undefined);
+    setKeys(ints);
+    setBulkInput(ints.join(", "));
+    setStatus(`Hashed ${ints.length} unique integer key(s).`);
+  };
+
+  const parseValidSingleKey = (): number | null => {
+    if (singleKey.trim() === "") return null;
+    const k = Number(singleKey);
+    if (!Number.isInteger(k) || k < HASH_KEY_MIN || k > HASH_KEY_MAX) return null;
+    return k;
+  };
+
+  const insertSingle = () => {
+    const k = parseValidSingleKey();
+    if (k === null) {
+      setInputNotice(
+        `Enter an integer key between ${HASH_KEY_MIN.toLocaleString()} and ${HASH_KEY_MAX.toLocaleString()}.`
+      );
+      return;
+    }
+    clearHighlight();
+    setInputNotice(undefined);
+    if (keys.length >= 14) {
+      setStatus("Hash table demo cap reached (14 keys) — delete or clear a key first.");
+      return;
+    }
     if (!keys.includes(k)) {
-      const next = [...keys, k].slice(0, 14);
+      const next = [...keys, k];
       setKeys(next);
       setBulkInput(next.join(", "));
       setStatus(`Inserted key ${k}.`);
@@ -709,9 +741,14 @@ function HashingVisualizer() {
   };
 
   const deleteSingle = () => {
-    const k = Number(singleKey);
+    const k = parseValidSingleKey();
+    if (k === null) {
+      setInputNotice("Enter a valid integer key to delete.");
+      return;
+    }
     clearHighlight();
-    if (!keys.includes(k)) return setStatus(`Key ${singleKey} not found.`);
+    setInputNotice(undefined);
+    if (!keys.includes(k)) return setStatus(`Key ${k} not found.`);
     const next = keys.filter((x) => x !== k);
     setKeys(next);
     setBulkInput(next.join(", "));
@@ -719,14 +756,16 @@ function HashingVisualizer() {
   };
 
   const searchActualTable = () => {
-    const k = Number(singleKey);
-    if (!Number.isFinite(k) || singleKey.trim() === "") {
-      return setStatus("Enter a valid numeric key to search.");
+    const k = parseValidSingleKey();
+    if (k === null) {
+      setInputNotice("Enter a valid integer key to search.");
+      return;
     }
+    setInputNotice(undefined);
 
     if (mode === "extendible") {
       const mask = (1 << extendible.globalDepth) - 1;
-      const dirIdx = Math.abs(k) & mask;
+      const dirIdx = Math.trunc(Math.abs(k)) & mask;
       const bucket = extendible.dir[dirIdx];
       const bits = dirIdx.toString(2).padStart(extendible.globalDepth, "0");
       setProbedSlots([dirIdx]);
@@ -790,13 +829,14 @@ function HashingVisualizer() {
   };
 
   const noticeMsg =
-    mode === "rehashing" && rehashSteps.length > 0
+    inputNotice ??
+    (mode === "rehashing" && rehashSteps.length > 0
       ? `Load factor exceeded 0.70 — auto-rehashed table: ${tableSize} -> ${rehashSteps.join(" -> ")}.`
       : mode === "extendible" && extendible.dropped.length > 0
       ? `Max directory depth (6) reached — keys [${extendible.dropped.join(", ")}] share 6 LSBs and could not be placed.`
       : unplacedKeys.length > 0
       ? `Could not place key(s) [${unplacedKeys.join(", ")}] — increase table size or switch to Rehashing/Chaining.`
-      : undefined;
+      : undefined);
 
   return (
     <div className="space-y-4">
@@ -806,6 +846,8 @@ function HashingVisualizer() {
         onChange={(m) => {
           setMode(m);
           clearHighlight();
+          setInputNotice(undefined);
+          setStatus(`Switched to ${m === "chaining" ? "Separate Chaining" : m === "extendible" ? "Extendible Hashing" : `${m.charAt(0).toUpperCase()}${m.slice(1)}`}.`);
         }}
         options={[
           { id: "chaining", label: "Separate Chaining" },
@@ -834,7 +876,7 @@ function HashingVisualizer() {
                 Bucket Capacity = 2
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="space-y-1.5">
+                <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
                   <div className="text-xs font-medium text-[#a1a1a6]">
                     Directory (LSB suffix bits)
                   </div>
@@ -861,7 +903,7 @@ function HashingVisualizer() {
                     );
                   })}
                 </div>
-                <div className="space-y-1.5">
+                <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
                   <div className="text-xs font-medium text-[#a1a1a6]">Data Buckets</div>
                   {extendible.uniqueBuckets.map((b) => {
                     const pointedFound =
@@ -977,20 +1019,15 @@ function HashingVisualizer() {
             <InspectorBlock
               highlight
               title="Custom Keys (Bulk Input)"
-              description="Enter comma-separated keys to insert (deduplicated, max 14)."
+              description="Comma-separated integers [-1M..1M] (deduplicated, max 14)."
             >
               <div className="flex gap-2">
-                <StudioInput value={bulkInput} onChange={(e) => setBulkInput(e.target.value)} />
-                <StudioBtn
-                  variant="primary"
-                  onClick={() => {
-                    clearHighlight();
-                    const parsed = parseNumberList(bulkInput, { unique: true, maxCount: 14 });
-                    setKeys(parsed.values);
-                    setBulkInput(parsed.values.join(", "));
-                    setStatus(`Hashed ${parsed.values.length} unique key(s).`);
-                  }}
-                >
+                <StudioInput
+                  value={bulkInput}
+                  onChange={(e) => setBulkInput(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && applyBulkKeys()}
+                />
+                <StudioBtn variant="primary" onClick={applyBulkKeys}>
                   Hash
                 </StudioBtn>
               </div>
@@ -1000,8 +1037,10 @@ function HashingVisualizer() {
               <div className="flex gap-2">
                 <StudioInput
                   type="number"
+                  step={1}
                   value={singleKey}
                   onChange={(e) => setSingleKey(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && insertSingle()}
                 />
                 <StudioBtn variant="primary" onClick={insertSingle}>
                   Insert
@@ -1018,7 +1057,9 @@ function HashingVisualizer() {
                   variant="secondary"
                   onClick={() => {
                     clearHighlight();
+                    setInputNotice(undefined);
                     setKeys([]);
+                    setBulkInput("");
                     setStatus("Cleared hash table.");
                   }}
                 >

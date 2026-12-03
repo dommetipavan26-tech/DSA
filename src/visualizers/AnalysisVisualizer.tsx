@@ -53,6 +53,7 @@ function formatOps(ops: number): string {
 function AsymptoticVisualizer() {
   const [nVal, setNVal] = useState(16);
   const [customNText, setCustomNText] = useState("16");
+  const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
   const [notation, setNotation] = useState<"bigO" | "omega" | "theta" | "littleO">("bigO");
   const [chartMode, setChartMode] = useState<"curves" | "bound">("curves");
   const [activeIds, setActiveIds] = useState<string[]>(["o1", "ologn", "on", "onlogn", "on2"]);
@@ -65,18 +66,23 @@ function AsymptoticVisualizer() {
 
   const applyCustomN = () => {
     const parsed = parseInt(customNText, 10);
-    if (!Number.isNaN(parsed)) {
-      const clamped = Math.max(2, Math.min(64, parsed));
-      setNVal(clamped);
-      setCustomNText(String(clamped));
+    if (Number.isNaN(parsed)) {
+      setInputNotice("Enter an integer value for n between 2 and 64.");
+      return;
     }
+    const clamped = Math.max(2, Math.min(64, parsed));
+    setInputNotice(
+      clamped !== parsed ? `Input n adjusted to valid range [2..64] (${clamped}).` : undefined
+    );
+    setNVal(clamped);
+    setCustomNText(String(clamped));
   };
 
   const chartData = useMemo(() => {
     const W = 640;
     const H = 268;
     const padL = 56;
-    const padR = 92;
+    const padR = 102;
     const padT = 18;
     const padB = 34;
     const plotW = W - padL - padR;
@@ -117,7 +123,7 @@ function AsymptoticVisualizer() {
     });
 
     const sorted = [...rawCurves].sort((a, b) => a.endY - b.endY);
-    const minGap = 16;
+    const minGap = 18;
     for (let i = 1; i < sorted.length; i++) {
       if (sorted[i].labelY - sorted[i - 1].labelY < minGap) {
         sorted[i].labelY = sorted[i - 1].labelY + minGap;
@@ -154,7 +160,7 @@ function AsymptoticVisualizer() {
     const padB = 34;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
-    const maxN = Math.max(12, nVal);
+    const maxN = Math.max(2, nVal);
 
     const fFn = (x: number) => x * x + 6 * x + 12;
     const upperFn =
@@ -207,6 +213,30 @@ function AsymptoticVisualizer() {
       regionPts.push(...topEdge, ...botEdge);
     }
 
+    const labelItems: { key: string; y: number }[] = [{ key: "f", y: toY(fFn(maxN)) }];
+    if (notation === "bigO" || notation === "theta" || notation === "littleO") {
+      labelItems.push({ key: "u", y: toY(upperFn(maxN)) });
+    }
+    if (notation === "omega" || notation === "theta") {
+      labelItems.push({ key: "l", y: toY(lowerFn(maxN)) });
+    }
+    labelItems.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labelItems.length; i++) {
+      if (labelItems[i].y - labelItems[i - 1].y < 16) {
+        labelItems[i].y = labelItems[i - 1].y + 16;
+      }
+    }
+    const maxEndY = padT + plotH - 4;
+    if (labelItems[labelItems.length - 1].y > maxEndY) {
+      labelItems[labelItems.length - 1].y = maxEndY;
+      for (let i = labelItems.length - 2; i >= 0; i--) {
+        if (labelItems[i + 1].y - labelItems[i].y < 16) {
+          labelItems[i].y = Math.max(padT + 8, labelItems[i + 1].y - 16);
+        }
+      }
+    }
+    const yLookup = Object.fromEntries(labelItems.map((it) => [it.key, it.y]));
+
     return {
       W,
       H,
@@ -216,14 +246,15 @@ function AsymptoticVisualizer() {
       plotH,
       maxN,
       n0,
+      showN0: maxN >= n0,
       n0X: toX(Math.min(n0, maxN)),
       fPts: fPts.join(" "),
       uPts: uPts.join(" "),
       lPts: lPts.join(" "),
       regionPolygon: regionPts.join(" "),
-      fEndY: toY(fFn(maxN)),
-      uEndY: toY(upperFn(maxN)),
-      lEndY: toY(lowerFn(maxN)),
+      fEndY: yLookup.f ?? toY(fFn(maxN)),
+      uEndY: yLookup.u ?? toY(upperFn(maxN)),
+      lEndY: yLookup.l ?? toY(lowerFn(maxN)),
       ratio: (fFn(maxN) / upperFn(maxN)).toFixed(3),
     };
   }, [nVal, notation]);
@@ -263,10 +294,7 @@ function AsymptoticVisualizer() {
         <MorphingPillTabs
           layoutId="asymptotic-tabs"
           value={notation}
-          onChange={(next) => {
-            setNotation(next);
-            setChartMode("bound");
-          }}
+          onChange={setNotation}
           options={[
             { id: "bigO", label: "Big-O (Upper)" },
             { id: "omega", label: "Omega (Lower)" },
@@ -290,9 +318,10 @@ function AsymptoticVisualizer() {
         badge={`n = ${nVal}`}
         statusText={`${notationDetails.title}  ·  ${notationDetails.formula}`}
         notice={
-          anyOffScale
+          inputNotice ??
+          (anyOffScale
             ? `O(2^n) reaches ${formatOps(Math.pow(2, nVal))} ops at n = ${nVal} — clipped at the chart ceiling so polynomial curves remain readable.`
-            : undefined
+            : undefined)
         }
         stage={
           chartMode === "curves" ? (
@@ -397,7 +426,7 @@ function AsymptoticVisualizer() {
                 ))}
               </svg>
 
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {COMPLEXITIES.filter((c) => activeIds.includes(c.id)).map((c) => {
                   const ops = c.fn(nVal);
                   return (
@@ -408,7 +437,7 @@ function AsymptoticVisualizer() {
                       <span className="shrink-0 font-mono font-medium" style={{ color: c.color }}>
                         {c.label}
                       </span>
-                      <span className="truncate font-mono tabular-nums text-[#a1a1a6]">
+                      <span className="whitespace-nowrap font-mono tabular-nums text-[#a1a1a6]">
                         {formatOps(ops)} ops
                       </span>
                     </div>
@@ -444,24 +473,29 @@ function AsymptoticVisualizer() {
                 )}
 
                 {/* Threshold n0 vertical line */}
-                <line
-                  x1={boundData.n0X}
-                  y1={boundData.padT}
-                  x2={boundData.n0X}
-                  y2={boundData.padT + boundData.plotH}
-                  stroke="#f59e0b"
-                  strokeDasharray="4 4"
-                  strokeWidth="1.2"
-                />
-                <text
-                  x={boundData.n0X + 5}
-                  y={boundData.padT + 10}
-                  fill="#f59e0b"
-                  fontSize="11"
-                  fontFamily="JetBrains Mono, monospace"
-                >
-                  n0 = {boundData.n0}
-                </text>
+                {boundData.showN0 && (
+                  <>
+                    <line
+                      x1={boundData.n0X}
+                      y1={boundData.padT}
+                      x2={boundData.n0X}
+                      y2={boundData.padT + boundData.plotH}
+                      stroke="#f59e0b"
+                      strokeDasharray="4 4"
+                      strokeWidth="1.2"
+                    />
+                    <text
+                      x={boundData.n0 >= boundData.maxN - 1 ? boundData.n0X - 5 : boundData.n0X + 5}
+                      y={boundData.padT + 10}
+                      textAnchor={boundData.n0 >= boundData.maxN - 1 ? "end" : "start"}
+                      fill="#f59e0b"
+                      fontSize="11"
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      n0 = {boundData.n0}
+                    </text>
+                  </>
+                )}
 
                 {/* Upper bound curve */}
                 {(notation === "bigO" || notation === "theta" || notation === "littleO") && (
@@ -586,6 +620,7 @@ function AsymptoticVisualizer() {
                 value={nVal}
                 onChange={(e) => {
                   const v = Number(e.target.value);
+                  setInputNotice(undefined);
                   setNVal(v);
                   setCustomNText(String(v));
                 }}
@@ -628,6 +663,7 @@ function AsymptoticVisualizer() {
                 ]}
                 onSelect={(id) => {
                   const v = id === "small" ? 8 : id === "med" ? 20 : 48;
+                  setInputNotice(undefined);
                   setNVal(v);
                   setCustomNText(String(v));
                 }}
@@ -806,6 +842,7 @@ function RecursionVisualizer() {
   const [factN, setFactN] = useState(5);
   const [matrixInput, setMatrixInput] = useState("1 2 3\n4 5 6");
   const [matrixCommitted, setMatrixCommitted] = useState("1 2 3\n4 5 6");
+  const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
 
   const factSteps = useMemo(() => buildFactorialSteps(factN), [factN]);
   const transSteps = useMemo(() => buildTransposeSteps(matrixCommitted), [matrixCommitted]);
@@ -823,13 +860,30 @@ function RecursionVisualizer() {
   const runCustom = (targetMode = mode) => {
     if (targetMode === "factorial") {
       const parsed = parseInt(factInput, 10);
-      const n = Number.isNaN(parsed) ? 5 : Math.max(0, Math.min(8, parsed));
+      if (Number.isNaN(parsed)) {
+        setInputNotice("Enter an integer n from 0 to 8.");
+        return;
+      }
+      const n = Math.max(0, Math.min(8, parsed));
+      setInputNotice(
+        n !== parsed ? `Factorial input clamped to display range [0..8] (${n}).` : undefined
+      );
       setFactInput(String(n));
       setFactN(n);
     } else {
+      const rows = matrixInput
+        .trim()
+        .split("\n")
+        .map((r) => r.trim().split(/[\s,]+/).filter(Boolean))
+        .filter((r) => r.length > 0);
+      const cappedRows = rows.length > 6;
+      const cappedCols = rows.some((r) => r.length > 6);
+      setInputNotice(
+        cappedRows || cappedCols ? "Matrix capped to 6 x 6 for display." : undefined
+      );
       setMatrixCommitted(matrixInput);
     }
-    pb.reset();
+    pb.jumpTo(0, true);
   };
 
   const curFact = factSteps[pb.stepIdx] ?? factSteps[0];
@@ -840,7 +894,10 @@ function RecursionVisualizer() {
       <MorphingPillTabs
         layoutId="rec-tabs"
         value={mode}
-        onChange={(m) => setMode(m)}
+        onChange={(m) => {
+          setMode(m);
+          setInputNotice(undefined);
+        }}
         options={[
           { id: "factorial", label: "Factorial: Recursion vs Iteration" },
           { id: "transpose", label: "Matrix Transpose (2D Grid)" },
@@ -851,6 +908,7 @@ function RecursionVisualizer() {
         step={pb.stepIdx}
         totalSteps={totalSteps}
         statusText={mode === "factorial" ? curFact.msg : curTrans.msg}
+        notice={inputNotice}
         badge={mode === "factorial" ? `n = ${factN}` : "Matrix Transpose"}
         isPlaying={pb.playing}
         stage={
@@ -906,13 +964,13 @@ function RecursionVisualizer() {
                   </div>
                   <div className="flex min-h-[190px] flex-col justify-center gap-3 rounded-lg border border-[#ededed]/[0.06] bg-[#0f0f10] p-4">
                     <div className="grid grid-cols-2 gap-2.5">
-                      <div className="rounded-lg border border-[#ededed]/[0.08] bg-[#19191b] p-3 text-center">
+                      <div className="min-w-0 rounded-lg border border-[#ededed]/[0.08] bg-[#19191b] p-2.5 text-center">
                         <div className="font-mono text-[11px] text-[#93939a]">loop index i</div>
                         <div className="mt-1 font-mono text-lg font-medium tabular-nums text-amber-400">
                           {curFact.iterState.i}
                         </div>
                       </div>
-                      <div className="rounded-lg border border-[#ededed]/[0.08] bg-[#19191b] p-3 text-center">
+                      <div className="min-w-0 rounded-lg border border-[#ededed]/[0.08] bg-[#19191b] p-2.5 text-center">
                         <div className="font-mono text-[11px] text-[#93939a]">accumulator</div>
                         <div className="mt-1 font-mono text-lg font-medium tabular-nums text-[#4cc38a]">
                           {curFact.iterState.acc}
@@ -933,12 +991,12 @@ function RecursionVisualizer() {
               )}
             </div>
           ) : (
-            <div className="flex flex-col items-center justify-center gap-5 py-4 sm:flex-row">
+            <div className="flex w-full max-w-full flex-col items-center justify-center gap-5 overflow-x-auto py-4 sm:flex-row">
               {curTrans.src.length === 0 ? (
                 <div className="text-sm text-[#93939a]">Enter matrix rows in Input &amp; controls</div>
               ) : (
                 <>
-                  <div className="space-y-2 text-center">
+                  <div className="max-w-full space-y-2 overflow-x-auto text-center">
                     <div className="font-mono text-xs text-[#a1a1a6]">
                       Source Matrix A ({curTrans.src.length} × {curTrans.src[0]?.length ?? 0})
                     </div>
@@ -969,7 +1027,7 @@ function RecursionVisualizer() {
 
                   <ArrowRight className="h-5 w-5 shrink-0 rotate-90 text-[#93939a] sm:rotate-0" strokeWidth={1.5} />
 
-                  <div className="space-y-2 text-center">
+                  <div className="max-w-full space-y-2 overflow-x-auto text-center">
                     <div className="font-mono text-xs text-[#a1a1a6]">
                       Transposed T ({curTrans.dst.length} × {curTrans.dst[0]?.length ?? 0})
                     </div>
@@ -1060,8 +1118,10 @@ function RecursionVisualizer() {
                   ]}
                   onSelect={(id) => {
                     const n = Number(id);
+                    setInputNotice(undefined);
                     setFactInput(id);
                     setFactN(n);
+                    pb.jumpTo(0, true);
                   }}
                 />
               </InspectorBlock>

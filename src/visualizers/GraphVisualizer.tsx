@@ -14,7 +14,7 @@ import {
   StudioTextarea,
 } from "../components/ui/input-helpers";
 import { usePlayback } from "../hooks/usePlayback";
-import { nextAvailableVertexId, parseEdgeListText } from "../lib/parsers";
+import { nextAvailableVertexId, parseEdgeListTextChecked } from "../lib/parsers";
 import type { TopicId } from "../data/syllabus";
 
 export interface GVertex {
@@ -77,8 +77,9 @@ const WEIGHTED_NETWORK_GRAPH: { vertices: GVertex[]; edges: GEdge[] } = {
   ],
 };
 
-function edgesToText(edges: GEdge[]) {
-  return edges.map((e) => `${e.a}-${e.b}:${e.w}`).join(", ");
+function edgesToText(edges: GEdge[], directed = false) {
+  const sep = directed ? "->" : "-";
+  return edges.map((e) => `${e.a}${sep}${e.b}:${e.w}`).join(", ");
 }
 
 function GraphSvgStage({
@@ -159,33 +160,55 @@ function GraphSvgStage({
             ? "#e5484d"
             : "rgba(237,237,237,0.22)";
         const width = st === "mst" || st === "active" ? 2.8 : 1.8;
-        const mx = (va.x + vb.x) / 2;
-        const my = (va.y + vb.y) / 2;
+        const hasReverse =
+          directed && edges.some((other) => other.a === e.b && other.b === e.a);
+        const dx = vb.x - va.x;
+        const dy = vb.y - va.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const nx = -dy / dist;
+        const ny = dx / dist;
+        const curveOffset = hasReverse ? 28 : 0;
+        const ctrlX = (va.x + vb.x) / 2 + nx * curveOffset;
+        const ctrlY = (va.y + vb.y) / 2 + ny * curveOffset;
+        const mx = hasReverse ? (va.x + 2 * ctrlX + vb.x) / 4 : (va.x + vb.x) / 2;
+        const my = hasReverse ? (va.y + 2 * ctrlY + vb.y) / 4 : (va.y + vb.y) / 2;
+        const wStr = String(e.w);
+        const pillW = Math.max(24, Math.round(wStr.length * 7.5 + 10));
+        const markerEnd = directed
+          ? st === "mst"
+            ? "url(#g-arrow-active)"
+            : st === "active"
+            ? "url(#g-arrow-amber)"
+            : "url(#g-arrow)"
+          : undefined;
 
         return (
           <g key={`${e.a}-${e.b}-${idx}`}>
-            <line
-              x1={va.x}
-              y1={va.y}
-              x2={vb.x}
-              y2={vb.y}
-              stroke={stroke}
-              strokeWidth={width}
-              strokeDasharray={st === "skip" ? "5 4" : undefined}
-              markerEnd={
-                directed
-                  ? st === "mst"
-                    ? "url(#g-arrow-active)"
-                    : st === "active"
-                    ? "url(#g-arrow-amber)"
-                    : "url(#g-arrow)"
-                  : undefined
-              }
-            />
+            {hasReverse ? (
+              <path
+                d={`M ${va.x} ${va.y} Q ${ctrlX} ${ctrlY} ${vb.x} ${vb.y}`}
+                fill="none"
+                stroke={stroke}
+                strokeWidth={width}
+                strokeDasharray={st === "skip" ? "5 4" : undefined}
+                markerEnd={markerEnd}
+              />
+            ) : (
+              <line
+                x1={va.x}
+                y1={va.y}
+                x2={vb.x}
+                y2={vb.y}
+                stroke={stroke}
+                strokeWidth={width}
+                strokeDasharray={st === "skip" ? "5 4" : undefined}
+                markerEnd={markerEnd}
+              />
+            )}
             <rect
-              x={mx - 12}
+              x={mx - pillW / 2}
               y={my - 9}
-              width={24}
+              width={pillW}
               height={17}
               rx={4}
               fill="#0f0f10"
@@ -207,7 +230,7 @@ function GraphSvgStage({
               fontWeight="500"
               fontFamily="JetBrains Mono, monospace"
             >
-              {e.w}
+              {wStr}
             </text>
           </g>
         );
@@ -314,17 +337,24 @@ function GraphBasicsVisualizer({
   const [clickMode, setClickMode] = useState<"vertex" | "edge">("edge");
   const [selectedV, setSelectedV] = useState<string | null>(null);
   const [edgeWeight, setEdgeWeight] = useState("5");
-  const [edgeText, setEdgeText] = useState(() => edgesToText(graph.edges));
+  const serializedEdges = edgesToText(graph.edges, directed);
+  const [prevSerialized, setPrevSerialized] = useState(serializedEdges);
+  const [edgeText, setEdgeText] = useState(serializedEdges);
+  if (serializedEdges !== prevSerialized) {
+    setPrevSerialized(serializedEdges);
+    setEdgeText(serializedEdges);
+  }
   const [repTab, setRepTab] = useState<"matrix" | "list" | "sparse">("matrix");
+  const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
   const [status, setStatus] = useState(
     "Click two nodes to connect an edge, or type custom edges on the right."
   );
 
   const ids = graph.vertices.map((v) => v.id);
 
-  const matrix = useMemo(() => {
+  const matrix = useMemo<(number | null)[][]>(() => {
     const n = ids.length;
-    const mat = Array.from({ length: n }, () => Array(n).fill(0));
+    const mat: (number | null)[][] = Array.from({ length: n }, () => Array(n).fill(null));
     graph.edges.forEach((e) => {
       const i = ids.indexOf(e.a);
       const j = ids.indexOf(e.b);
@@ -350,7 +380,7 @@ function GraphBasicsVisualizer({
     const rows: { r: string; c: string; w: number }[] = [];
     matrix.forEach((row, i) => {
       row.forEach((val, j) => {
-        if (val !== 0) rows.push({ r: ids[i], c: ids[j], w: val });
+        if (val !== null) rows.push({ r: ids[i], c: ids[j], w: val });
       });
     });
     return rows;
@@ -360,6 +390,7 @@ function GraphBasicsVisualizer({
     <VisualizerWorkspace
       badge={`${graph.vertices.length}V · ${graph.edges.length}E · ${directed ? "Directed" : "Undirected"}`}
       statusText={status}
+      notice={inputNotice}
       stage={
         <div className="space-y-4">
           <GraphSvgStage
@@ -408,7 +439,7 @@ function GraphBasicsVisualizer({
                   );
                 }
                 setGraph({ ...graph, edges: nextEdges });
-                setEdgeText(edgesToText(nextEdges));
+                setEdgeText(edgesToText(nextEdges, directed));
                 setSelectedV(null);
               } else {
                 setSelectedV(null);
@@ -451,10 +482,10 @@ function GraphBasicsVisualizer({
                           <td
                             key={j}
                             className={`p-1.5 ${
-                              val ? "font-medium text-amber-400" : "text-[#93939a]/45"
+                              val !== null ? "font-medium text-amber-400" : "text-[#93939a]/45"
                             }`}
                           >
-                            {val}
+                            {val !== null ? val : "—"}
                           </td>
                         ))}
                       </tr>
@@ -520,10 +551,22 @@ function GraphBasicsVisualizer({
               variant="primary"
               className="mt-2 w-full"
               onClick={() => {
-                const parsed = parseEdgeListText(edgeText, directed);
-                if (!parsed) return setStatus("Invalid edge format — try A-B:4, B-C:5");
+                const { graph: parsed, invalidTokens, selfLoops } = parseEdgeListTextChecked(
+                  edgeText,
+                  directed
+                );
+                if (!parsed) {
+                  setInputNotice("Invalid edge format — try A-B:4, B-C:5 (no self-loops).");
+                  return setStatus("Invalid edge format — try A-B:4, B-C:5");
+                }
+                const notes: string[] = [];
+                if (invalidTokens.length) {
+                  notes.push(`ignored malformed edge(s): ${invalidTokens.join(", ")}`);
+                }
+                if (selfLoops) notes.push(`ignored ${selfLoops} self-loop(s)`);
+                setInputNotice(notes.length ? `Note: ${notes.join("; ")}.` : undefined);
                 setGraph({ vertices: parsed.vertices, edges: parsed.edges });
-                setEdgeText(edgesToText(parsed.edges));
+                setEdgeText(edgesToText(parsed.edges, directed));
                 setStatus(
                   `Built custom graph (${parsed.vertices.length} vertices, ${parsed.edges.length} edges).`
                 );
@@ -584,18 +627,21 @@ function GraphBasicsVisualizer({
               ]}
               onSelect={(id) => {
                 if (id === "clear") {
+                  setInputNotice(undefined);
                   setGraph({ vertices: [], edges: [] });
                   setEdgeText("");
                   setStatus("Cleared graph.");
                 } else if (id === "net") {
                   const g = JSON.parse(JSON.stringify(WEIGHTED_NETWORK_GRAPH));
+                  setInputNotice(undefined);
                   setGraph(g);
-                  setEdgeText(edgesToText(g.edges));
+                  setEdgeText(edgesToText(g.edges, directed));
                   setStatus("Loaded 8-vertex weighted network graph (A..H).");
                 } else {
                   const g = JSON.parse(JSON.stringify(DEFAULT_GRAPH));
+                  setInputNotice(undefined);
                   setGraph(g);
-                  setEdgeText(edgesToText(g.edges));
+                  setEdgeText(edgesToText(g.edges, directed));
                   setStatus("Loaded default graph.");
                 }
               }}
@@ -644,7 +690,14 @@ function GraphTraversalVisualizer({
   setDirected: (v: boolean) => void;
 }) {
   const [startV, setStartV] = useState(() => graph.vertices[0]?.id || "A");
-  const [edgeText, setEdgeText] = useState(() => edgesToText(graph.edges));
+  const serializedEdges = edgesToText(graph.edges, directed);
+  const [prevSerialized, setPrevSerialized] = useState(serializedEdges);
+  const [edgeText, setEdgeText] = useState(serializedEdges);
+  if (serializedEdges !== prevSerialized) {
+    setPrevSerialized(serializedEdges);
+    setEdgeText(serializedEdges);
+  }
+  const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
 
   const steps = useMemo<TraversalStep[]>(() => {
     const verts = graph.vertices.map((v) => v.id);
@@ -769,6 +822,7 @@ function GraphTraversalVisualizer({
       step={pb.stepIdx}
       totalSteps={Math.max(0, steps.length - 1)}
       statusText={cur.msg}
+      notice={inputNotice}
       badge={`${mode.toUpperCase()} · ${directed ? "Directed" : "Undirected"}`}
       isPlaying={pb.playing}
       stage={
@@ -855,12 +909,23 @@ function GraphTraversalVisualizer({
               variant="primary"
               className="mt-2 w-full"
               onClick={() => {
-                const parsed = parseEdgeListText(edgeText, directed);
-                if (parsed) {
-                  setGraph({ vertices: parsed.vertices, edges: parsed.edges });
-                  setEdgeText(edgesToText(parsed.edges));
-                  setStartV(parsed.vertices[0].id);
+                const { graph: parsed, invalidTokens, selfLoops } = parseEdgeListTextChecked(
+                  edgeText,
+                  directed
+                );
+                if (!parsed) {
+                  setInputNotice("Invalid edge format — try A-B:4, B-C:5 (no self-loops).");
+                  return;
                 }
+                const notes: string[] = [];
+                if (invalidTokens.length) {
+                  notes.push(`ignored malformed edge(s): ${invalidTokens.join(", ")}`);
+                }
+                if (selfLoops) notes.push(`ignored ${selfLoops} self-loop(s)`);
+                setInputNotice(notes.length ? `Note: ${notes.join("; ")}.` : undefined);
+                setGraph({ vertices: parsed.vertices, edges: parsed.edges });
+                setEdgeText(edgesToText(parsed.edges, directed));
+                setStartV(parsed.vertices[0].id);
               }}
             >
               Apply Custom Graph
@@ -877,8 +942,9 @@ function GraphTraversalVisualizer({
                 const g = JSON.parse(
                   JSON.stringify(id === "net" ? WEIGHTED_NETWORK_GRAPH : DEFAULT_GRAPH)
                 );
+                setInputNotice(undefined);
                 setGraph(g);
-                setEdgeText(edgesToText(g.edges));
+                setEdgeText(edgesToText(g.edges, directed));
                 setStartV(id === "net" ? "D" : "A");
               }}
             />
@@ -950,7 +1016,14 @@ function MSTVisualizer({
   directed: boolean;
 }) {
   const [algo, setAlgo] = useState<"prim" | "kruskal">("prim");
-  const [edgeText, setEdgeText] = useState(() => edgesToText(graph.edges));
+  const serializedEdges = edgesToText(graph.edges, false);
+  const [prevSerialized, setPrevSerialized] = useState(serializedEdges);
+  const [edgeText, setEdgeText] = useState(serializedEdges);
+  if (serializedEdges !== prevSerialized) {
+    setPrevSerialized(serializedEdges);
+    setEdgeText(serializedEdges);
+  }
+  const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
 
   const steps = useMemo<MSTStep[]>(() => {
     const verts = graph.vertices.map((v) => v.id);
@@ -1079,9 +1152,10 @@ function MSTVisualizer({
         totalSteps={Math.max(0, steps.length - 1)}
         statusText={cur.msg}
         notice={
-          directed
+          inputNotice ??
+          (directed
             ? "Note: Minimum Spanning Trees are defined for undirected graphs — edges are treated as undirected here."
-            : undefined
+            : undefined)
         }
         badge={`MST Weight: ${cur.totalWeight}`}
         isPlaying={pb.playing}
@@ -1126,11 +1200,22 @@ function MSTVisualizer({
                 variant="primary"
                 className="mt-2 w-full"
                 onClick={() => {
-                  const p = parseEdgeListText(edgeText, false);
-                  if (p) {
-                    setGraph({ vertices: p.vertices, edges: p.edges });
-                    setEdgeText(edgesToText(p.edges));
+                  const { graph: p, invalidTokens, selfLoops } = parseEdgeListTextChecked(
+                    edgeText,
+                    false
+                  );
+                  if (!p) {
+                    setInputNotice("Invalid edge format — try A-B:4, B-C:5 (no self-loops).");
+                    return;
                   }
+                  const notes: string[] = [];
+                  if (invalidTokens.length) {
+                    notes.push(`ignored malformed edge(s): ${invalidTokens.join(", ")}`);
+                  }
+                  if (selfLoops) notes.push(`ignored ${selfLoops} self-loop(s)`);
+                  setInputNotice(notes.length ? `Note: ${notes.join("; ")}.` : undefined);
+                  setGraph({ vertices: p.vertices, edges: p.edges });
+                  setEdgeText(edgesToText(p.edges, false));
                 }}
               >
                 Update Graph
@@ -1146,8 +1231,9 @@ function MSTVisualizer({
                   const g = JSON.parse(
                     JSON.stringify(id === "net" ? WEIGHTED_NETWORK_GRAPH : DEFAULT_GRAPH)
                   );
+                  setInputNotice(undefined);
                   setGraph(g);
-                  setEdgeText(edgesToText(g.edges));
+                  setEdgeText(edgesToText(g.edges, false));
                 }}
               />
             </InspectorBlock>
@@ -1203,7 +1289,14 @@ function DijkstraVisualizer({
   setDirected: (v: boolean) => void;
 }) {
   const [source, setSource] = useState(() => graph.vertices[0]?.id || "A");
-  const [edgeText, setEdgeText] = useState(() => edgesToText(graph.edges));
+  const serializedEdges = edgesToText(graph.edges, directed);
+  const [prevSerialized, setPrevSerialized] = useState(serializedEdges);
+  const [edgeText, setEdgeText] = useState(serializedEdges);
+  if (serializedEdges !== prevSerialized) {
+    setPrevSerialized(serializedEdges);
+    setEdgeText(serializedEdges);
+  }
+  const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
   const hasNegative = graph.edges.some((e) => e.w < 0);
 
   const steps = useMemo<DijkStep[]>(() => {
@@ -1302,9 +1395,10 @@ function DijkstraVisualizer({
       totalSteps={Math.max(0, steps.length - 1)}
       statusText={cur.msg}
       notice={
-        hasNegative
+        inputNotice ??
+        (hasNegative
           ? "Negative edge weight(s) detected — Dijkstra's greedy assumption requires non-negative weights (use Bellman-Ford or Floyd-Warshall for negative weights)."
-          : undefined
+          : undefined)
       }
       badge={`Source: ${source} · ${directed ? "Directed" : "Undirected"}`}
       isPlaying={pb.playing}
@@ -1406,12 +1500,23 @@ function DijkstraVisualizer({
               variant="primary"
               className="mt-2 w-full"
               onClick={() => {
-                const p = parseEdgeListText(edgeText, directed);
-                if (p) {
-                  setGraph({ vertices: p.vertices, edges: p.edges });
-                  setEdgeText(edgesToText(p.edges));
-                  setSource(p.vertices[0].id);
+                const { graph: p, invalidTokens, selfLoops } = parseEdgeListTextChecked(
+                  edgeText,
+                  directed
+                );
+                if (!p) {
+                  setInputNotice("Invalid edge format — try A-B:4, B-C:5 (no self-loops).");
+                  return;
                 }
+                const notes: string[] = [];
+                if (invalidTokens.length) {
+                  notes.push(`ignored malformed edge(s): ${invalidTokens.join(", ")}`);
+                }
+                if (selfLoops) notes.push(`ignored ${selfLoops} self-loop(s)`);
+                setInputNotice(notes.length ? `Note: ${notes.join("; ")}.` : undefined);
+                setGraph({ vertices: p.vertices, edges: p.edges });
+                setEdgeText(edgesToText(p.edges, directed));
+                setSource(p.vertices[0].id);
               }}
             >
               Update Graph
@@ -1476,14 +1581,19 @@ function FloydWarshallVisualizer() {
 
   const labels = useMemo(() => ["A", "B", "C", "D", "E"].slice(0, size), [size]);
 
-  const { steps, hasNegCycle } = useMemo(() => {
+  const { steps, hasNegCycle, invalidCells } = useMemo(() => {
+    const invalid: string[] = [];
     const m = Array.from({ length: size }, (_, i) =>
       Array.from({ length: size }, (_, j) => {
         if (i === j) return 0;
         const raw = (grid[i]?.[j] ?? "INF").trim().toUpperCase();
         if (!raw || raw === "INF" || raw === "∞") return Infinity;
         const num = Number(raw);
-        return Number.isFinite(num) ? num : Infinity;
+        if (!Number.isFinite(num)) {
+          invalid.push(`${labels[i]}->${labels[j]}`);
+          return Infinity;
+        }
+        return num;
       })
     );
     const out: FWStep[] = [
@@ -1529,7 +1639,7 @@ function FloydWarshallVisualizer() {
         msg: "Negative cycle detected (diagonal dist[i][i] < 0) — shortest paths are undefined.",
       });
     }
-    return { steps: out, hasNegCycle: negCycle };
+    return { steps: out, hasNegCycle: negCycle, invalidCells: invalid };
   }, [grid, size, labels]);
 
   const pb = usePlayback({
@@ -1546,7 +1656,9 @@ function FloydWarshallVisualizer() {
       statusText={cur.msg}
       statusTone={cur.hasNegCycle ? "error" : "default"}
       notice={
-        hasNegCycle
+        invalidCells.length > 0
+          ? `Invalid weight(s) in cell(s) ${invalidCells.join(", ")} — treated as INF. Enter numbers or 'INF'.`
+          : hasNegCycle
           ? "Negative-weight cycle detected in this weight matrix (diagonal entry drops below 0)."
           : undefined
       }
@@ -1646,23 +1758,35 @@ function FloydWarshallVisualizer() {
             {Array.from({ length: size }, (_, i) => (
               <div key={i} className="flex items-center gap-1">
                 <span className="w-4 font-mono text-xs text-[#93939a]">{labels[i]}</span>
-                {Array.from({ length: size }, (_, j) => (
-                  <input
-                    key={j}
-                    disabled={i === j}
-                    aria-label={`Distance from ${labels[i]} to ${labels[j]}`}
-                    value={i === j ? "0" : grid[i]?.[j] ?? "INF"}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setGrid((prev) =>
-                        prev.map((r, ri) =>
-                          ri === i ? r.map((c, ci) => (ci === j ? val : c)) : r
-                        )
-                      );
-                    }}
-                    className="h-8 w-11 rounded border border-[#ededed]/[0.1] bg-[#0f0f10] text-center font-mono text-xs text-[#ededed] outline-none transition-colors duration-150 focus:border-amber-500/70 disabled:opacity-45"
-                  />
-                ))}
+                {Array.from({ length: size }, (_, j) => {
+                  const rawVal = i === j ? "0" : grid[i]?.[j] ?? "INF";
+                  const trimmed = rawVal.trim().toUpperCase();
+                  const isBad =
+                    i !== j &&
+                    trimmed !== "" &&
+                    trimmed !== "INF" &&
+                    trimmed !== "∞" &&
+                    !Number.isFinite(Number(trimmed));
+                  return (
+                    <input
+                      key={j}
+                      disabled={i === j}
+                      aria-label={`Distance from ${labels[i]} to ${labels[j]}`}
+                      value={rawVal}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setGrid((prev) =>
+                          prev.map((r, ri) =>
+                            ri === i ? r.map((c, ci) => (ci === j ? val : c)) : r
+                          )
+                        );
+                      }}
+                      className={`h-8 w-11 rounded border bg-[#0f0f10] text-center font-mono text-xs text-[#ededed] outline-none transition-colors duration-150 focus:border-amber-500/70 disabled:opacity-45 ${
+                        isBad ? "border-[#e5484d]/80 text-[#fca5a5]" : "border-[#ededed]/[0.1]"
+                      }`}
+                    />
+                  );
+                })}
               </div>
             ))}
           </div>
@@ -1905,6 +2029,20 @@ export function GraphSectionRouter({ topicId }: { topicId: TopicId }) {
   );
   const [directed, setDirected] = useState(false);
 
+  const handleSetDirected = (nextDirected: boolean) => {
+    setDirected(nextDirected);
+    if (!nextDirected) {
+      setGraph((prev) => {
+        const edgeMap = new Map<string, GEdge>();
+        for (const e of prev.edges) {
+          const key = [e.a, e.b].sort().join("--");
+          edgeMap.set(key, e);
+        }
+        return { ...prev, edges: Array.from(edgeMap.values()) };
+      });
+    }
+  };
+
   switch (topicId) {
     case "graph-basics":
       return (
@@ -1912,7 +2050,7 @@ export function GraphSectionRouter({ topicId }: { topicId: TopicId }) {
           graph={graph}
           setGraph={setGraph}
           directed={directed}
-          setDirected={setDirected}
+          setDirected={handleSetDirected}
         />
       );
     case "bfs":
@@ -1923,7 +2061,7 @@ export function GraphSectionRouter({ topicId }: { topicId: TopicId }) {
           graph={graph}
           setGraph={setGraph}
           directed={directed}
-          setDirected={setDirected}
+          setDirected={handleSetDirected}
         />
       );
     case "dfs":
@@ -1934,7 +2072,7 @@ export function GraphSectionRouter({ topicId }: { topicId: TopicId }) {
           graph={graph}
           setGraph={setGraph}
           directed={directed}
-          setDirected={setDirected}
+          setDirected={handleSetDirected}
         />
       );
     case "mst":
@@ -1945,7 +2083,7 @@ export function GraphSectionRouter({ topicId }: { topicId: TopicId }) {
           graph={graph}
           setGraph={setGraph}
           directed={directed}
-          setDirected={setDirected}
+          setDirected={handleSetDirected}
         />
       );
     case "floyd":
@@ -1958,7 +2096,7 @@ export function GraphSectionRouter({ topicId }: { topicId: TopicId }) {
           graph={graph}
           setGraph={setGraph}
           directed={directed}
-          setDirected={setDirected}
+          setDirected={handleSetDirected}
         />
       );
   }
