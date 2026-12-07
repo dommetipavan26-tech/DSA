@@ -22,6 +22,7 @@ import {
 } from "../lib/algorithms/sorting";
 import { parseNumberList } from "../lib/parsers";
 import type { TopicId } from "../data/syllabus";
+import type { TopicPrefill } from "../lib/analyzerSchema";
 
 const SORT_INFO: Record<
   SortAlgoId,
@@ -169,9 +170,11 @@ static int partition(int[] a, int lo, int hi) {
 export function SortingVisualizer({
   topicId,
   onSelectTopic,
+  prefill,
 }: {
   topicId: TopicId;
   onSelectTopic: (id: TopicId) => void;
+  prefill?: TopicPrefill;
 }) {
   const algo: SortAlgoId =
     topicId === "selection-sort" ||
@@ -182,13 +185,34 @@ export function SortingVisualizer({
       ? topicId
       : "quick-sort";
 
-  const [arrText, setArrText] = useState("6, 3, 9, 1, 5, 4, 7, 2");
-  const [arr, setArr] = useState<number[]>([6, 3, 9, 1, 5, 4, 7, 2]);
+  const activePrefill =
+    prefill &&
+    (prefill.topicId === "selection-sort" ||
+      prefill.topicId === "insertion-sort" ||
+      prefill.topicId === "quick-sort" ||
+      prefill.topicId === "merge-sort" ||
+      prefill.topicId === "heap-sort")
+      ? prefill
+      : undefined;
+
+  const initialArr = useMemo(() => {
+    const parsed = activePrefill
+      ? parseNumberList(activePrefill.valuesText, { min: -999, max: 999, maxCount: 12 }).values
+      : [];
+    return parsed.length >= 2 ? parsed : [6, 3, 9, 1, 5, 4, 7, 2];
+  }, [activePrefill]);
+
+  const [arrText, setArrText] = useState(() => initialArr.join(", "));
+  const [arr, setArr] = useState<number[]>(initialArr);
   const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
-  const [pivotMode, setPivotMode] = useState<"last" | "first" | "middle" | "random">("last");
+  const [pivotMode, setPivotMode] = useState<"last" | "first" | "middle" | "random">(
+    activePrefill?.pivotMode ?? "last"
+  );
   const [randomSeed, setRandomSeed] = useState(42);
-  const [heapType, setHeapType] = useState<"max" | "min">("max");
-  const [mergeView, setMergeView] = useState<"tree" | "bars">("tree");
+  const [heapType, setHeapType] = useState<"max" | "min">(activePrefill?.heapType ?? "max");
+  const [mergeView, setMergeView] = useState<"tree" | "bars">(
+    activePrefill?.mergeView ?? "tree"
+  );
   const [mergeFitAll, setMergeFitAll] = useState(false);
   const mergeScrollRef = useRef<HTMLDivElement>(null);
 

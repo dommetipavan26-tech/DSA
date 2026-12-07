@@ -48,11 +48,14 @@ See [`docs/REPORT.md`](docs/REPORT.md) for the architecture breakdown, module ma
 │   │   ├── motion-primitives.tsx        # SlidingNumber & AnimatedGroup
 │   │   └── primitives-21st.tsx          # VisualizerWorkspace, PlaybackDock, tabs & notes
 │   └── visualizers/                     # Six module-level visualizer implementations
+├── api/
+│   └── analyze.ts                       # Stateless Vercel serverless function (Gemini API)
 ├── docs/REPORT.md                       # Architecture, languages & audit report
 ├── .github/workflows/deploy-pages.yml   # CI checks & GitHub Pages deployment
 ├── .editorconfig                        # Formatting defaults
 ├── .oxlintrc.json                       # Oxlint configuration
 ├── tsconfig.json                        # Strict TypeScript configuration
+├── vercel.json                          # Vercel Vite + serverless functions config
 └── vite.config.ts                       # Vite + Tailwind + singlefile config
 ```
 
@@ -73,8 +76,17 @@ npm run dev   # start dev server at http://localhost:5173
 | `npm run build` | Emit the self-contained production bundle in `dist/index.html`. |
 | `npm run preview` | Serve `dist/` locally to inspect the production build. |
 | `npm run typecheck` | Run strict TypeScript typechecking (`tsc --noEmit`). |
-| `npm run lint` | Lint `src/` and `vite.config.ts` with `oxlint`. |
+| `npm run lint` | Lint `src/`, `api/`, and `vite.config.ts` with `oxlint`. |
+| `npm test` | Run parser, analyzer schema, and algorithm invariant tests. |
 | `npm run check` | Run `typecheck` and `lint` together. |
+
+## Scan Question Photo (Vercel + Gemini API)
+
+Use the top-right **Scan Question** button to upload, drop, or `Ctrl+V` paste a photo of a DSA question. Images are compressed in the browser, analyzed ephemerally in memory via `/api/analyze` (never stored), previewed in an editable card, and routed directly into the matching visualizer (or answered with a concise Gemini hint if outside the 29 topics).
+
+- **Vercel deployment (recommended):** Add a free Google AI Studio `GEMINI_API_KEY` in **Vercel → Project Settings → Environment Variables** (optional `GEMINI_MODEL`; defaults to `gemini-3.8-flash` with automatic free-tier fallback across `gemini-3.6-flash`, `gemini-3.5-flash-lite`, and `gemini-4-hydrogen`).
+- **Local testing with `/api/analyze`:** Put `GEMINI_API_KEY=...` in `.env.local` (gitignored) and run `npx vercel dev`.
+- **GitHub Pages / offline single-file bundle:** All 29 visualizers work offline as before; in the Scan Question modal, you can also expand **Session API key** to use a temporary in-memory key for that browser tab.
 
 ## Deployment & offline use
 

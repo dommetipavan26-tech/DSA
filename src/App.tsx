@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BarChart3,
   Binary,
+  Camera,
   Clock,
   Compass,
   GitBranch,
@@ -27,6 +28,8 @@ import {
 import { AnimatedGroup } from "./components/ui/motion-primitives";
 import { MorphingPillTabs } from "./components/ui/primitives-21st";
 import { HeroSpecimen } from "./components/ui/hero-specimen";
+import { QuestionAnalyzerModal } from "./components/QuestionAnalyzerModal";
+import type { AnalyzableTopicId, TopicPrefill } from "./lib/analyzerSchema";
 import { AnalysisSectionRouter } from "./visualizers/AnalysisVisualizer";
 import { LinearSectionRouter } from "./visualizers/LinearVisualizer";
 import { TreeSectionRouter } from "./visualizers/TreeVisualizer";
@@ -128,6 +131,11 @@ export function App() {
   const [homeCategory, setHomeCategory] = useState<CategoryId>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [recentTopicIds, setRecentTopicIds] = useState<TopicId[]>(readInitialRecentTopics);
+  const [analyzerOpen, setAnalyzerOpen] = useState(false);
+  const [launchedPrefill, setLaunchedPrefill] = useState<{
+    nonce: number;
+    data: TopicPrefill;
+  } | null>(null);
 
   // Collapsed by default (no side rail); expands on hover/focus/pin with 180ms close delay.
   const sidebar = useCollapsibleSidebar({
@@ -161,6 +169,7 @@ export function App() {
 
   const navigateTopic = useCallback(
     (id: TopicId) => {
+      setLaunchedPrefill(null);
       setActiveTopic(id);
       sidebar.setMobileOpen(false);
       if (id !== "home") {
@@ -175,6 +184,36 @@ export function App() {
         });
       }
       const nextHash = id === "home" ? "#/" : `#/${id}`;
+      if (window.location.hash !== nextHash) {
+        window.history.pushState(null, "", nextHash);
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [sidebar]
+  );
+
+  const handleLaunchAnalyzedTopic = useCallback(
+    (prefill: TopicPrefill) => {
+      setAnalyzerOpen(false);
+      setLaunchedPrefill((prev) => ({
+        nonce: (prev?.nonce ?? 0) + 1,
+        data: prefill,
+      }));
+      setActiveTopic(prefill.topicId);
+      sidebar.setMobileOpen(false);
+      setRecentTopicIds((prev) => {
+        const next = [
+          prefill.topicId as TopicId,
+          ...prev.filter((item) => item !== prefill.topicId),
+        ].slice(0, 4);
+        try {
+          window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage failures.
+        }
+        return next;
+      });
+      const nextHash = `#/${prefill.topicId}`;
       if (window.location.hash !== nextHash) {
         window.history.pushState(null, "", nextHash);
       }
@@ -274,21 +313,32 @@ export function App() {
     return list;
   }, [searchQuery, recentTopicIds, activeTopic, navigateTopic]);
 
+  const activePrefill =
+    currentMeta && launchedPrefill?.data.topicId === currentMeta.id
+      ? launchedPrefill.data
+      : undefined;
+
   const renderActiveVisualizer = () => {
     if (!currentMeta) return null;
     switch (currentMeta.category) {
       case "analysis":
-        return <AnalysisSectionRouter topicId={currentMeta.id} />;
+        return <AnalysisSectionRouter topicId={currentMeta.id} prefill={activePrefill} />;
       case "linear":
-        return <LinearSectionRouter topicId={currentMeta.id} />;
+        return <LinearSectionRouter topicId={currentMeta.id} prefill={activePrefill} />;
       case "trees":
-        return <TreeSectionRouter topicId={currentMeta.id} />;
+        return <TreeSectionRouter topicId={currentMeta.id} prefill={activePrefill} />;
       case "sorting":
-        return <SortingVisualizer topicId={currentMeta.id} onSelectTopic={navigateTopic} />;
+        return (
+          <SortingVisualizer
+            topicId={currentMeta.id}
+            onSelectTopic={navigateTopic}
+            prefill={activePrefill}
+          />
+        );
       case "searching":
-        return <SearchHashSectionRouter topicId={currentMeta.id} />;
+        return <SearchHashSectionRouter topicId={currentMeta.id} prefill={activePrefill} />;
       case "graphs":
-        return <GraphSectionRouter topicId={currentMeta.id} />;
+        return <GraphSectionRouter topicId={currentMeta.id} prefill={activePrefill} />;
     }
   };
 
@@ -360,20 +410,30 @@ export function App() {
 
           <div className="flex min-w-0 flex-1 items-center justify-end gap-2.5 sm:gap-3">
             {currentMeta ? (
-              <div className="flex min-w-0 items-center gap-2 text-xs text-[var(--text-muted)]">
-                <span className="hidden shrink-0 font-mono sm:inline">{currentMeta.moduleTag}</span>
-                <span className="hidden shrink-0 sm:inline">·</span>
+              <div className="hidden min-w-0 items-center gap-2 text-xs text-[var(--text-muted)] md:flex">
+                <span className="shrink-0 font-mono">{currentMeta.moduleTag}</span>
+                <span className="shrink-0">·</span>
                 <span className="truncate font-medium text-[var(--text-secondary)]">
                   {currentMeta.title}
                 </span>
               </div>
             ) : (
-              <div className="hidden items-center gap-2 text-xs text-[var(--text-muted)] sm:flex">
+              <div className="hidden items-center gap-2 text-xs text-[var(--text-muted)] md:flex">
                 <span className="font-mono">29 topics</span>
                 <span>·</span>
                 <span>6 modules</span>
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => setAnalyzerOpen(true)}
+              aria-label="Scan DSA question photo"
+              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/12 px-3 text-xs font-medium text-amber-300 transition-colors duration-150 hover:border-amber-400/60 hover:bg-amber-500/20 cursor-pointer"
+            >
+              <Camera className="h-3.5 w-3.5 text-amber-400" strokeWidth={1.75} />
+              <span>Scan Question</span>
+            </button>
           </div>
         </header>
 
@@ -545,7 +605,9 @@ export function App() {
                 </div>
 
                 <VisualizerErrorBoundary
-                  key={currentMeta?.id ?? "home"}
+                  key={`${currentMeta?.id ?? "home"}-${
+                    activePrefill ? launchedPrefill?.nonce ?? 0 : 0
+                  }`}
                   onResetHome={() => navigateTopic("home")}
                 >
                   {renderActiveVisualizer()}
@@ -555,6 +617,16 @@ export function App() {
           </div>
         </main>
       </div>
+
+      <QuestionAnalyzerModal
+        open={analyzerOpen}
+        onClose={() => setAnalyzerOpen(false)}
+        onLaunchTopic={handleLaunchAnalyzedTopic}
+        onOpenTopicDefault={(topicId: AnalyzableTopicId) => {
+          setAnalyzerOpen(false);
+          navigateTopic(topicId);
+        }}
+      />
     </div>
   );
 }

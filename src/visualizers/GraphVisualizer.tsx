@@ -16,6 +16,7 @@ import {
 import { usePlayback } from "../hooks/usePlayback";
 import { nextAvailableVertexId, parseEdgeListTextChecked } from "../lib/parsers";
 import type { TopicId } from "../data/syllabus";
+import type { TopicPrefill } from "../lib/analyzerSchema";
 
 export interface GVertex {
   id: string;
@@ -682,14 +683,20 @@ function GraphTraversalVisualizer({
   setGraph,
   directed,
   setDirected,
+  initialStart,
 }: {
   mode: "bfs" | "dfs";
   graph: { vertices: GVertex[]; edges: GEdge[] };
   setGraph: React.Dispatch<React.SetStateAction<{ vertices: GVertex[]; edges: GEdge[] }>>;
   directed: boolean;
   setDirected: (v: boolean) => void;
+  initialStart?: string;
 }) {
-  const [startV, setStartV] = useState(() => graph.vertices[0]?.id || "A");
+  const [startV, setStartV] = useState(() => {
+    const verts = graph.vertices.map((v) => v.id);
+    if (initialStart && verts.includes(initialStart)) return initialStart;
+    return verts[0] || "A";
+  });
   const serializedEdges = edgesToText(graph.edges, directed);
   const [prevSerialized, setPrevSerialized] = useState(serializedEdges);
   const [edgeText, setEdgeText] = useState(serializedEdges);
@@ -1010,12 +1017,14 @@ function MSTVisualizer({
   graph,
   setGraph,
   directed,
+  initialAlgo,
 }: {
   graph: { vertices: GVertex[]; edges: GEdge[] };
   setGraph: React.Dispatch<React.SetStateAction<{ vertices: GVertex[]; edges: GEdge[] }>>;
   directed: boolean;
+  initialAlgo?: "prim" | "kruskal";
 }) {
-  const [algo, setAlgo] = useState<"prim" | "kruskal">("prim");
+  const [algo, setAlgo] = useState<"prim" | "kruskal">(initialAlgo ?? "prim");
   const serializedEdges = edgesToText(graph.edges, false);
   const [prevSerialized, setPrevSerialized] = useState(serializedEdges);
   const [edgeText, setEdgeText] = useState(serializedEdges);
@@ -1282,13 +1291,19 @@ function DijkstraVisualizer({
   setGraph,
   directed,
   setDirected,
+  initialStart,
 }: {
   graph: { vertices: GVertex[]; edges: GEdge[] };
   setGraph: React.Dispatch<React.SetStateAction<{ vertices: GVertex[]; edges: GEdge[] }>>;
   directed: boolean;
   setDirected: (v: boolean) => void;
+  initialStart?: string;
 }) {
-  const [source, setSource] = useState(() => graph.vertices[0]?.id || "A");
+  const [source, setSource] = useState(() => {
+    const verts = graph.vertices.map((v) => v.id);
+    if (initialStart && verts.includes(initialStart)) return initialStart;
+    return verts[0] || "A";
+  });
   const serializedEdges = edgesToText(graph.edges, directed);
   const [prevSerialized, setPrevSerialized] = useState(serializedEdges);
   const [edgeText, setEdgeText] = useState(serializedEdges);
@@ -1570,14 +1585,22 @@ interface FWStep {
   hasNegCycle?: boolean;
 }
 
-function FloydWarshallVisualizer() {
-  const [size, setSize] = useState(4);
-  const [grid, setGrid] = useState<string[][]>([
-    ["0", "3", "INF", "7"],
-    ["8", "0", "2", "INF"],
-    ["5", "INF", "0", "1"],
-    ["2", "INF", "INF", "0"],
-  ]);
+function FloydWarshallVisualizer({
+  prefill,
+}: {
+  prefill?: Extract<TopicPrefill, { topicId: "floyd" }>;
+}) {
+  const [size, setSize] = useState(prefill?.size ?? 4);
+  const [grid, setGrid] = useState<string[][]>(() =>
+    prefill
+      ? prefill.grid.map((r) => [...r])
+      : [
+          ["0", "3", "INF", "7"],
+          ["8", "0", "2", "INF"],
+          ["5", "INF", "0", "1"],
+          ["2", "INF", "INF", "0"],
+        ]
+  );
 
   const labels = useMemo(() => ["A", "B", "C", "D", "E"].slice(0, size), [size]);
 
@@ -1816,14 +1839,22 @@ function FloydWarshallVisualizer() {
 /* =========================================================
    6. WARSHALL'S ALGORITHM (Editable Boolean Matrix)
    ========================================================= */
-function WarshallVisualizer() {
-  const [size, setSize] = useState(4);
-  const [mat, setMat] = useState<number[][]>([
-    [0, 1, 0, 0],
-    [0, 0, 0, 1],
-    [0, 1, 0, 0],
-    [1, 0, 1, 0],
-  ]);
+function WarshallVisualizer({
+  prefill,
+}: {
+  prefill?: Extract<TopicPrefill, { topicId: "warshall" }>;
+}) {
+  const [size, setSize] = useState(prefill?.size ?? 4);
+  const [mat, setMat] = useState<number[][]>(() =>
+    prefill
+      ? prefill.mat.map((r) => [...r])
+      : [
+          [0, 1, 0, 0],
+          [0, 0, 0, 1],
+          [0, 1, 0, 0],
+          [1, 0, 1, 0],
+        ]
+  );
 
   const labels = useMemo(() => ["1", "2", "3", "4", "5"].slice(0, size), [size]);
 
@@ -2023,11 +2054,38 @@ function WarshallVisualizer() {
   );
 }
 
-export function GraphSectionRouter({ topicId }: { topicId: TopicId }) {
-  const [graph, setGraph] = useState<{ vertices: GVertex[]; edges: GEdge[] }>(() =>
-    JSON.parse(JSON.stringify(DEFAULT_GRAPH))
+export function GraphSectionRouter({
+  topicId,
+  prefill,
+}: {
+  topicId: TopicId;
+  prefill?: TopicPrefill;
+}) {
+  const edgePrefill =
+    prefill &&
+    (prefill.topicId === "graph-basics" ||
+      prefill.topicId === "bfs" ||
+      prefill.topicId === "dfs" ||
+      prefill.topicId === "mst" ||
+      prefill.topicId === "dijkstra")
+      ? prefill
+      : undefined;
+
+  const [directed, setDirected] = useState(() =>
+    edgePrefill ? (edgePrefill.topicId === "mst" ? false : edgePrefill.directed) : false
   );
-  const [directed, setDirected] = useState(false);
+  const [graph, setGraph] = useState<{ vertices: GVertex[]; edges: GEdge[] }>(() => {
+    if (edgePrefill) {
+      const parsed = parseEdgeListTextChecked(
+        edgePrefill.edgesText,
+        edgePrefill.topicId === "mst" ? false : edgePrefill.directed
+      ).graph;
+      if (parsed && parsed.vertices.length > 0 && parsed.vertices.length <= 12) {
+        return { vertices: parsed.vertices, edges: parsed.edges };
+      }
+    }
+    return JSON.parse(JSON.stringify(DEFAULT_GRAPH));
+  });
 
   const handleSetDirected = (nextDirected: boolean) => {
     setDirected(nextDirected);
@@ -2062,6 +2120,7 @@ export function GraphSectionRouter({ topicId }: { topicId: TopicId }) {
           setGraph={setGraph}
           directed={directed}
           setDirected={handleSetDirected}
+          initialStart={edgePrefill?.startVertex}
         />
       );
     case "dfs":
@@ -2073,10 +2132,18 @@ export function GraphSectionRouter({ topicId }: { topicId: TopicId }) {
           setGraph={setGraph}
           directed={directed}
           setDirected={handleSetDirected}
+          initialStart={edgePrefill?.startVertex}
         />
       );
     case "mst":
-      return <MSTVisualizer graph={graph} setGraph={setGraph} directed={directed} />;
+      return (
+        <MSTVisualizer
+          graph={graph}
+          setGraph={setGraph}
+          directed={directed}
+          initialAlgo={edgePrefill?.mstAlgo}
+        />
+      );
     case "dijkstra":
       return (
         <DijkstraVisualizer
@@ -2084,12 +2151,21 @@ export function GraphSectionRouter({ topicId }: { topicId: TopicId }) {
           setGraph={setGraph}
           directed={directed}
           setDirected={handleSetDirected}
+          initialStart={edgePrefill?.startVertex}
         />
       );
     case "floyd":
-      return <FloydWarshallVisualizer />;
+      return (
+        <FloydWarshallVisualizer
+          prefill={prefill?.topicId === "floyd" ? prefill : undefined}
+        />
+      );
     case "warshall":
-      return <WarshallVisualizer />;
+      return (
+        <WarshallVisualizer
+          prefill={prefill?.topicId === "warshall" ? prefill : undefined}
+        />
+      );
     default:
       return (
         <GraphBasicsVisualizer

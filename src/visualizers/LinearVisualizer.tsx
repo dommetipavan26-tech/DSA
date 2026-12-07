@@ -20,6 +20,7 @@ import {
   parsePriorityBatchChecked,
 } from "../lib/parsers";
 import type { TopicId } from "../data/syllabus";
+import type { TopicPrefill } from "../lib/analyzerSchema";
 
 interface KeyedNum {
   id: number;
@@ -33,18 +34,28 @@ function makeKeyed(nums: number[], nextIdRef: React.MutableRefObject<number>): K
 /* =========================================================
    1. ARRAY / LIST
    ========================================================= */
-function ArrayVisualizer() {
-  const idRef = useRef(10);
+function ArrayVisualizer({
+  prefill,
+}: {
+  prefill?: Extract<TopicPrefill, { topicId: "list" }>;
+}) {
+  const idRef = useRef(100);
+  const initialNums = useMemo(() => {
+    const parsed = prefill
+      ? parseNumberList(prefill.valuesText, { min: -9999, max: 9999, maxCount: 12 }).values
+      : [];
+    return parsed.length ? parsed : [12, 27, 45, 63, 19];
+  }, [prefill]);
   const [items, setItems] = useState<KeyedNum[]>(() =>
-    [12, 27, 45, 63, 19].map((val, i) => ({ id: i + 1, val }))
+    initialNums.map((val, i) => ({ id: i + 1, val }))
   );
 
-  const [bulkInput, setBulkInput] = useState("12, 27, 45, 63, 19");
+  const [bulkInput, setBulkInput] = useState(() => initialNums.join(", "));
   const [valInput, setValInput] = useState("99");
   const [idxInput, setIdxInput] = useState("2");
   const [highlightId, setHighlightId] = useState<number | null>(null);
   const [status, setStatus] = useState(
-    "Loaded 5 elements. Try inserting, deleting, or entering your own list."
+    `Loaded ${initialNums.length} elements. Try inserting, deleting, or entering your own list.`
   );
 
   const applyBulk = () => {
@@ -253,13 +264,25 @@ function ArrayVisualizer() {
 /* =========================================================
    2. LINKED LISTS (Singly, Doubly, Circular)
    ========================================================= */
-function LinkedListVisualizer({ kind }: { kind: "singly" | "doubly" | "circular" }) {
-  const idRef = useRef(10);
+function LinkedListVisualizer({
+  kind,
+  prefill,
+}: {
+  kind: "singly" | "doubly" | "circular";
+  prefill?: Extract<TopicPrefill, { topicId: "singly" | "doubly" | "circular" }>;
+}) {
+  const idRef = useRef(100);
+  const initialNums = useMemo(() => {
+    const parsed = prefill
+      ? parseNumberList(prefill.valuesText, { min: -9999, max: 9999, maxCount: 12 }).values
+      : [];
+    return parsed.length ? parsed : [10, 25, 40, 55];
+  }, [prefill]);
   const [nodes, setNodes] = useState<KeyedNum[]>(() =>
-    [10, 25, 40, 55].map((val, i) => ({ id: i + 1, val }))
+    initialNums.map((val, i) => ({ id: i + 1, val }))
   );
 
-  const [bulkInput, setBulkInput] = useState("10, 25, 40, 55");
+  const [bulkInput, setBulkInput] = useState(() => initialNums.join(", "));
   const [valInput, setValInput] = useState("70");
   const [idxInput, setIdxInput] = useState("1");
   const [hlId, setHlId] = useState<number | null>(null);
@@ -677,19 +700,33 @@ Node insertHead(Node head, int val) {
 /* =========================================================
    3. STACK & POSTFIX EVALUATION
    ========================================================= */
-function StackVisualizer() {
-  const idRef = useRef(10);
-  const [tab, setTab] = useState<"ops" | "postfix">("ops");
+function StackVisualizer({
+  prefill,
+}: {
+  prefill?: Extract<TopicPrefill, { topicId: "stack" }>;
+}) {
+  const idRef = useRef(100);
+  const initialNums = useMemo(() => {
+    const parsed = prefill
+      ? parseNumberList(prefill.valuesText, { min: -9999, max: 9999, maxCount: 12 }).values
+      : [];
+    return parsed.length ? parsed : [15, 30, 45];
+  }, [prefill]);
+  const [tab, setTab] = useState<"ops" | "postfix">(prefill?.stackTab ?? "ops");
   const [stack, setStack] = useState<KeyedNum[]>(() =>
-    [15, 30, 45].map((val, i) => ({ id: i + 1, val }))
+    initialNums.map((val, i) => ({ id: i + 1, val }))
   );
 
   const [valInput, setValInput] = useState("60");
-  const [bulkInput, setBulkInput] = useState("15, 30, 45");
-  const [status, setStatus] = useState("Stack ready (LIFO). Top is 45.");
+  const [bulkInput, setBulkInput] = useState(() => initialNums.join(", "));
+  const [status, setStatus] = useState(
+    `Stack ready (LIFO). Top is ${initialNums[initialNums.length - 1] ?? 45}.`
+  );
 
-  const [exprInput, setExprInput] = useState("5 6 2 + * 12 4 / -");
-  const [committedExpr, setCommittedExpr] = useState("5 6 2 + * 12 4 / -");
+  const [exprInput, setExprInput] = useState(prefill?.exprText ?? "5 6 2 + * 12 4 / -");
+  const [committedExpr, setCommittedExpr] = useState(
+    prefill?.exprText ?? "5 6 2 + * 12 4 / -"
+  );
 
   const pfSteps = useMemo(() => buildPostfixEvalSteps(committedExpr), [committedExpr]);
   const pb = usePlayback({
@@ -1025,25 +1062,52 @@ function buildBinaryHeap(items: PQEntry[], mode: "min" | "max"): PQEntry[] {
   return heap;
 }
 
-function QueueFamilyVisualizer({ kind }: { kind: "queue" | "deque" | "pqueue" }) {
-  const idRef = useRef(105);
+function QueueFamilyVisualizer({
+  kind,
+  prefill,
+}: {
+  kind: "queue" | "deque" | "pqueue";
+  prefill?: Extract<TopicPrefill, { topicId: "queue" | "deque" | "pqueue" }>;
+}) {
+  const idRef = useRef(200);
+  const initialQueueNums = useMemo(() => {
+    const parsed =
+      prefill && (prefill.topicId === "queue" || prefill.topicId === "deque")
+        ? parseNumberList(prefill.valuesText, { min: -9999, max: 9999, maxCount: 12 }).values
+        : [];
+    return parsed.length ? parsed : [14, 28, 35, 52];
+  }, [prefill]);
   const [items, setItems] = useState<KeyedNum[]>(() =>
-    [14, 28, 35, 52].map((val, i) => ({ id: i + 1, val }))
+    initialQueueNums.map((val, i) => ({ id: i + 1, val }))
   );
-  const [bulkInput, setBulkInput] = useState("14, 28, 35, 52");
+  const [bulkInput, setBulkInput] = useState(() => initialQueueNums.join(", "));
   const [valInput, setValInput] = useState("64");
 
-  const [pqItems, setPqItems] = useState<PQEntry[]>(() => [
-    { id: 101, label: "CPU Interrupt", pri: 1 },
-    { id: 102, label: "Render Frame", pri: 3 },
-    { id: 103, label: "Disk Sync", pri: 5 },
-    { id: 104, label: "Log Flush", pri: 8 },
-  ]);
+  const initialPq = useMemo(() => {
+    if (prefill?.topicId === "pqueue") {
+      const parsed = parsePriorityBatchChecked(prefill.pqBulk).items.slice(0, 12);
+      if (parsed.length) {
+        return parsed.map((p, idx) => ({ ...p, id: 101 + idx }));
+      }
+    }
+    return [
+      { id: 101, label: "CPU Interrupt", pri: 1 },
+      { id: 102, label: "Render Frame", pri: 3 },
+      { id: 103, label: "Disk Sync", pri: 5 },
+      { id: 104, label: "Log Flush", pri: 8 },
+    ];
+  }, [prefill]);
 
-  const [pqMode, setPqMode] = useState<"min" | "max">("min");
+  const [pqItems, setPqItems] = useState<PQEntry[]>(initialPq);
+
+  const [pqMode, setPqMode] = useState<"min" | "max">(
+    prefill?.topicId === "pqueue" ? prefill.pqMode : "min"
+  );
   const [pqName, setPqName] = useState("Network IO");
   const [pqPri, setPqPri] = useState("2");
-  const [pqBulk, setPqBulk] = useState("TaskA:3, TaskB:0, TaskC:5, TaskD:2");
+  const [pqBulk, setPqBulk] = useState(
+    prefill?.topicId === "pqueue" ? prefill.pqBulk : "TaskA:3, TaskB:0, TaskC:5, TaskD:2"
+  );
   const [status, setStatus] = useState(
     kind === "pqueue"
       ? "Min-Priority Heap ready — priority 0 and negative values are supported."
@@ -1569,24 +1633,70 @@ dq.removeFirst();  // O(1)`
   );
 }
 
-export function LinearSectionRouter({ topicId }: { topicId: TopicId }) {
+export function LinearSectionRouter({
+  topicId,
+  prefill,
+}: {
+  topicId: TopicId;
+  prefill?: TopicPrefill;
+}) {
   switch (topicId) {
     case "list":
-      return <ArrayVisualizer />;
+      return (
+        <ArrayVisualizer prefill={prefill?.topicId === "list" ? prefill : undefined} />
+      );
     case "singly":
-      return <LinkedListVisualizer key="singly" kind="singly" />;
+      return (
+        <LinkedListVisualizer
+          key="singly"
+          kind="singly"
+          prefill={prefill?.topicId === "singly" ? prefill : undefined}
+        />
+      );
     case "doubly":
-      return <LinkedListVisualizer key="doubly" kind="doubly" />;
+      return (
+        <LinkedListVisualizer
+          key="doubly"
+          kind="doubly"
+          prefill={prefill?.topicId === "doubly" ? prefill : undefined}
+        />
+      );
     case "circular":
-      return <LinkedListVisualizer key="circular" kind="circular" />;
+      return (
+        <LinkedListVisualizer
+          key="circular"
+          kind="circular"
+          prefill={prefill?.topicId === "circular" ? prefill : undefined}
+        />
+      );
     case "stack":
-      return <StackVisualizer />;
+      return (
+        <StackVisualizer prefill={prefill?.topicId === "stack" ? prefill : undefined} />
+      );
     case "queue":
-      return <QueueFamilyVisualizer key="queue" kind="queue" />;
+      return (
+        <QueueFamilyVisualizer
+          key="queue"
+          kind="queue"
+          prefill={prefill?.topicId === "queue" ? prefill : undefined}
+        />
+      );
     case "deque":
-      return <QueueFamilyVisualizer key="deque" kind="deque" />;
+      return (
+        <QueueFamilyVisualizer
+          key="deque"
+          kind="deque"
+          prefill={prefill?.topicId === "deque" ? prefill : undefined}
+        />
+      );
     case "pqueue":
-      return <QueueFamilyVisualizer key="pqueue" kind="pqueue" />;
+      return (
+        <QueueFamilyVisualizer
+          key="pqueue"
+          kind="pqueue"
+          prefill={prefill?.topicId === "pqueue" ? prefill : undefined}
+        />
+      );
     default:
       return <ArrayVisualizer />;
   }

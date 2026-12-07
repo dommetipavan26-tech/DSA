@@ -35,6 +35,7 @@ import {
   reconstructBinaryTree,
 } from "../lib/parsers";
 import type { TopicId } from "../data/syllabus";
+import type { TopicPrefill } from "../lib/analyzerSchema";
 
 interface PositionedNode {
   id: string;
@@ -288,10 +289,28 @@ function TreeSvgCanvas({
 /* =========================================================
    1. TREE FUNDAMENTALS & TYPES (Full / Complete / Perfect)
    ========================================================= */
-function TreeBasicsVisualizer() {
-  const [arrayInput, setArrayInput] = useState("1, 2, 3, 4, 5, 6, 7");
-  const [tokens, setTokens] = useState<(string | null)[]>(["1", "2", "3", "4", "5", "6", "7"]);
-  const [selectedId, setSelectedId] = useState<string | null>("idx-0");
+function TreeBasicsVisualizer({
+  prefill,
+}: {
+  prefill?: Extract<TopicPrefill, { topicId: "tree-basics" }>;
+}) {
+  const initialTokens = useMemo<(string | null)[]>(() => {
+    if (!prefill) return ["1", "2", "3", "4", "5", "6", "7"];
+    const parsed = prefill.levelOrderText
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
+      .slice(0, 15)
+      .map((s) => (s.toLowerCase() === "null" || s === "_" ? null : s));
+    return parsed.length && parsed[0] !== null ? parsed : ["1", "2", "3", "4", "5", "6", "7"];
+  }, [prefill]);
+  const [arrayInput, setArrayInput] = useState(() =>
+    initialTokens.map((t) => t ?? "null").join(", ")
+  );
+  const [tokens, setTokens] = useState<(string | null)[]>(initialTokens);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialTokens[0] ? "idx-0" : null
+  );
   const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
 
   const { root, analysis, nodeStats } = useMemo(() => {
@@ -626,16 +645,26 @@ function buildBSTTraversalSteps(
   return out;
 }
 
-function BinaryTreeVisualizer() {
-  const [bulkText, setBulkText] = useState("50, 30, 70, 20, 40, 60, 80");
+function BinaryTreeVisualizer({
+  prefill,
+}: {
+  prefill?: Extract<TopicPrefill, { topicId: "binary-tree" }>;
+}) {
+  const initialKeys = useMemo(() => {
+    const parsed = prefill
+      ? parseNumberList(prefill.valuesText, { unique: true, maxCount: 15 }).values
+      : [];
+    return parsed.length ? parsed : [50, 30, 70, 20, 40, 60, 80];
+  }, [prefill]);
+  const [bulkText, setBulkText] = useState(() => initialKeys.join(", "));
   const [singleVal, setSingleVal] = useState("45");
   const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
   const [traversalMode, setTraversalMode] = useState<"inorder" | "preorder" | "postorder">(
-    "inorder"
+    prefill?.traversalMode ?? "inorder"
   );
   const [bstRoot, setBstRoot] = useState<BSTRec | null>(() => {
     let r: BSTRec | null = null;
-    [50, 30, 70, 20, 40, 60, 80].forEach((v) => {
+    initialKeys.forEach((v) => {
       r = insertBST(r, v);
     });
     return r;
@@ -1028,13 +1057,21 @@ function avlToVisual(n: AVLNode | null): TreeNodeData | null {
   };
 }
 
-function AVLTreeVisualizer() {
-  const [bulkInput, setBulkInput] = useState("3, 2, 1, 4, 5, 6, 7, 8, 9");
+function AVLTreeVisualizer({
+  prefill,
+}: {
+  prefill?: Extract<TopicPrefill, { topicId: "avl" }>;
+}) {
+  const initialKeys = useMemo(() => {
+    const parsed = prefill
+      ? parseNumberList(prefill.valuesText, { unique: true, maxCount: 15 }).values
+      : [];
+    return parsed.length ? parsed : [3, 2, 1, 4, 5, 6, 7, 8, 9];
+  }, [prefill]);
+  const [bulkInput, setBulkInput] = useState(() => initialKeys.join(", "));
   const [singleVal, setSingleVal] = useState("10");
   const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
-  const [steps, setSteps] = useState<AVLStep[]>(() =>
-    buildAVLSequence([3, 2, 1, 4, 5, 6, 7, 8, 9])
-  );
+  const [steps, setSteps] = useState<AVLStep[]>(() => buildAVLSequence(initialKeys));
   const [seqVersion, setSeqVersion] = useState(0);
 
   const pb = usePlayback({
@@ -1290,14 +1327,20 @@ function getReadings(n: TreeNodeData | null) {
   };
 }
 
-function ExpressionTreeVisualizer() {
-  const [mode, setMode] = useState<"expr" | "reconstruct">("expr");
-  const [exprFormat, setExprFormat] = useState<"infix" | "postfix" | "prefix">("infix");
-  const [exprText, setExprText] = useState("(A + B) * (C - D)");
+function ExpressionTreeVisualizer({
+  prefill,
+}: {
+  prefill?: Extract<TopicPrefill, { topicId: "expression-tree" }>;
+}) {
+  const [mode, setMode] = useState<"expr" | "reconstruct">(prefill?.treeMode ?? "expr");
+  const [exprFormat, setExprFormat] = useState<"infix" | "postfix" | "prefix">(
+    prefill?.exprFormat ?? "infix"
+  );
+  const [exprText, setExprText] = useState(prefill?.exprText ?? "(A + B) * (C - D)");
 
-  const [inOrderStr, setInOrderStr] = useState("D B E A F C");
-  const [otherType, setOtherType] = useState<"pre" | "post">("pre");
-  const [otherStr, setOtherStr] = useState("A B D E C F");
+  const [inOrderStr, setInOrderStr] = useState(prefill?.inOrderStr ?? "D B E A F C");
+  const [otherType, setOtherType] = useState<"pre" | "post">(prefill?.otherType ?? "pre");
+  const [otherStr, setOtherStr] = useState(prefill?.otherStr ?? "A B D E C F");
 
   const { tree, errorMsg } = useMemo(() => {
     if (mode === "expr") {
@@ -1545,16 +1588,34 @@ function ExpressionTreeVisualizer() {
   );
 }
 
-export function TreeSectionRouter({ topicId }: { topicId: TopicId }) {
+export function TreeSectionRouter({
+  topicId,
+  prefill,
+}: {
+  topicId: TopicId;
+  prefill?: TopicPrefill;
+}) {
   switch (topicId) {
     case "tree-basics":
-      return <TreeBasicsVisualizer />;
+      return (
+        <TreeBasicsVisualizer
+          prefill={prefill?.topicId === "tree-basics" ? prefill : undefined}
+        />
+      );
     case "binary-tree":
-      return <BinaryTreeVisualizer />;
+      return (
+        <BinaryTreeVisualizer
+          prefill={prefill?.topicId === "binary-tree" ? prefill : undefined}
+        />
+      );
     case "avl":
-      return <AVLTreeVisualizer />;
+      return <AVLTreeVisualizer prefill={prefill?.topicId === "avl" ? prefill : undefined} />;
     case "expression-tree":
-      return <ExpressionTreeVisualizer />;
+      return (
+        <ExpressionTreeVisualizer
+          prefill={prefill?.topicId === "expression-tree" ? prefill : undefined}
+        />
+      );
     default:
       return <TreeBasicsVisualizer />;
   }

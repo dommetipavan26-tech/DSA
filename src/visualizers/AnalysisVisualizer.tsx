@@ -16,6 +16,7 @@ import {
 } from "../components/ui/input-helpers";
 import { usePlayback } from "../hooks/usePlayback";
 import type { TopicId } from "../data/syllabus";
+import type { TopicPrefill } from "../lib/analyzerSchema";
 
 const COMPLEXITIES = [
   { id: "o1", label: "O(1)", name: "Constant", color: "#4cc38a", fn: (_n: number) => 1 },
@@ -50,13 +51,21 @@ function formatOps(ops: number): string {
   return Math.round(ops).toLocaleString();
 }
 
-function AsymptoticVisualizer() {
-  const [nVal, setNVal] = useState(16);
-  const [customNText, setCustomNText] = useState("16");
+function AsymptoticVisualizer({
+  prefill,
+}: {
+  prefill?: Extract<TopicPrefill, { topicId: "asymptotic" }>;
+}) {
+  const [nVal, setNVal] = useState(prefill?.nVal ?? 16);
+  const [customNText, setCustomNText] = useState(String(prefill?.nVal ?? 16));
   const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
-  const [notation, setNotation] = useState<"bigO" | "omega" | "theta" | "littleO">("bigO");
+  const [notation, setNotation] = useState<"bigO" | "omega" | "theta" | "littleO">(
+    prefill?.notation ?? "bigO"
+  );
   const [chartMode, setChartMode] = useState<"curves" | "bound">("curves");
-  const [activeIds, setActiveIds] = useState<string[]>(["o1", "ologn", "on", "onlogn", "on2"]);
+  const [activeIds, setActiveIds] = useState<string[]>(
+    prefill?.activeIds.length ? prefill.activeIds : ["o1", "ologn", "on", "onlogn", "on2"]
+  );
 
   const toggleCurve = (id: string) => {
     setActiveIds((prev) =>
@@ -836,12 +845,18 @@ function buildTransposeSteps(raw: string): TransposeStep[] {
   return out;
 }
 
-function RecursionVisualizer() {
-  const [mode, setMode] = useState<"factorial" | "transpose">("factorial");
-  const [factInput, setFactInput] = useState("5");
-  const [factN, setFactN] = useState(5);
-  const [matrixInput, setMatrixInput] = useState("1 2 3\n4 5 6");
-  const [matrixCommitted, setMatrixCommitted] = useState("1 2 3\n4 5 6");
+function RecursionVisualizer({
+  prefill,
+}: {
+  prefill?: Extract<TopicPrefill, { topicId: "recursion" }>;
+}) {
+  const [mode, setMode] = useState<"factorial" | "transpose">(
+    prefill?.recursionMode ?? "factorial"
+  );
+  const [factInput, setFactInput] = useState(String(prefill?.factN ?? 5));
+  const [factN, setFactN] = useState(prefill?.factN ?? 5);
+  const [matrixInput, setMatrixInput] = useState(prefill?.matrixText ?? "1 2 3\n4 5 6");
+  const [matrixCommitted, setMatrixCommitted] = useState(prefill?.matrixText ?? "1 2 3\n4 5 6");
   const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
 
   const factSteps = useMemo(() => buildFactorialSteps(factN), [factN]);
@@ -1177,7 +1192,23 @@ static long factIter(int n) {
   );
 }
 
-export function AnalysisSectionRouter({ topicId }: { topicId: TopicId }) {
-  if (topicId === "recursion") return <RecursionVisualizer />;
-  return <AsymptoticVisualizer />;
+export function AnalysisSectionRouter({
+  topicId,
+  prefill,
+}: {
+  topicId: TopicId;
+  prefill?: TopicPrefill;
+}) {
+  if (topicId === "recursion") {
+    return (
+      <RecursionVisualizer
+        prefill={prefill?.topicId === "recursion" ? prefill : undefined}
+      />
+    );
+  }
+  return (
+    <AsymptoticVisualizer
+      prefill={prefill?.topicId === "asymptotic" ? prefill : undefined}
+    />
+  );
 }

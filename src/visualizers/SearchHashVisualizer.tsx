@@ -24,6 +24,7 @@ import {
 } from "../lib/algorithms/hashing";
 import { parseNumberList } from "../lib/parsers";
 import type { TopicId } from "../data/syllabus";
+import type { TopicPrefill } from "../lib/analyzerSchema";
 
 /* =========================================================
    1. LINEAR & BINARY SEARCH
@@ -53,16 +54,28 @@ const DEFAULT_RECORDS = [
   { id: "412", name: "Lucas" },
 ];
 
-function SearchVisualizer({ mode }: { mode: "linear" | "binary" }) {
+function SearchVisualizer({
+  mode,
+  prefill,
+}: {
+  mode: "linear" | "binary";
+  prefill?: Extract<TopicPrefill, { topicId: "linear-search" | "binary-search" }>;
+}) {
   const [dataKind, setDataKind] = useState<"numbers" | "records">("numbers");
-  const [arrInput, setArrInput] = useState(
-    mode === "binary" ? "12, 33, 42, 51, 66, 73, 87, 99, 101" : "18, 42, 7, 66, 25, 91, 33, 12"
-  );
-  const [targetInput, setTargetInput] = useState(mode === "binary" ? "73" : "66");
-  const [arr, setArr] = useState<number[]>(
-    mode === "binary" ? [12, 33, 42, 51, 66, 73, 87, 99, 101] : [18, 42, 7, 66, 25, 91, 33, 12]
-  );
-  const [target, setTarget] = useState(mode === "binary" ? 73 : 66);
+  const initialArr = useMemo(() => {
+    const parsed = prefill
+      ? parseNumberList(prefill.valuesText, { min: -9999, max: 9999, maxCount: 14 }).values
+      : [];
+    if (parsed.length) {
+      return mode === "binary" ? [...parsed].sort((a, b) => a - b) : parsed;
+    }
+    return mode === "binary" ? [12, 33, 42, 51, 66, 73, 87, 99, 101] : [18, 42, 7, 66, 25, 91, 33, 12];
+  }, [prefill, mode]);
+  const initialTarget = prefill ? prefill.target : mode === "binary" ? 73 : 66;
+  const [arrInput, setArrInput] = useState(() => initialArr.join(", "));
+  const [targetInput, setTargetInput] = useState(() => String(initialTarget));
+  const [arr, setArr] = useState<number[]>(initialArr);
+  const [target, setTarget] = useState(initialTarget);
   const [recordTarget, setRecordTarget] = useState("Kenji");
   const [inputNotice, setInputNotice] = useState<string | undefined>(undefined);
 
@@ -511,12 +524,27 @@ function SearchVisualizer({ mode }: { mode: "linear" | "binary" }) {
 /* =========================================================
    2. HASHING & COLLISION RESOLUTION
    ========================================================= */
-function HashingVisualizer() {
-  const [mode, setMode] = useState<HashMode>("chaining");
-  const [hashFn, setHashFn] = useState<HashFn>("division");
-  const [tableSize, setTableSize] = useState(7);
-  const [keys, setKeys] = useState<number[]>([23, 14, 9, 30, 16, 37]);
-  const [bulkInput, setBulkInput] = useState("23, 14, 9, 30, 16, 37");
+function HashingVisualizer({
+  prefill,
+}: {
+  prefill?: Extract<TopicPrefill, { topicId: "hashing" }>;
+}) {
+  const initialKeys = useMemo(() => {
+    const parsed = prefill
+      ? parseNumberList(prefill.valuesText, {
+          min: HASH_KEY_MIN,
+          max: HASH_KEY_MAX,
+          unique: true,
+          maxCount: 14,
+        }).values.filter((n) => Number.isInteger(n))
+      : [];
+    return parsed.length ? parsed : [23, 14, 9, 30, 16, 37];
+  }, [prefill]);
+  const [mode, setMode] = useState<HashMode>(prefill?.hashMode ?? "chaining");
+  const [hashFn, setHashFn] = useState<HashFn>(prefill?.hashFn ?? "division");
+  const [tableSize, setTableSize] = useState(prefill?.tableSize ?? 7);
+  const [keys, setKeys] = useState<number[]>(initialKeys);
+  const [bulkInput, setBulkInput] = useState(() => initialKeys.join(", "));
   const [singleKey, setSingleKey] = useState("44");
   const [probedSlots, setProbedSlots] = useState<number[]>([]);
   const [foundSlot, setFoundSlot] = useState<number | null>(null);
@@ -1092,11 +1120,13 @@ function HashingVisualizer() {
                         setTableSize(Number(e.target.value));
                       }}
                     >
-                      {[5, 7, 11, 13].map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
+                      {Array.from(new Set([5, 7, 10, 11, 13, tableSize]))
+                        .sort((a, b) => a - b)
+                        .map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
                     </StudioSelect>
                   </div>
                 </div>
@@ -1135,8 +1165,30 @@ int search(Integer[] table, int key) {
   );
 }
 
-export function SearchHashSectionRouter({ topicId }: { topicId: TopicId }) {
-  if (topicId === "linear-search") return <SearchVisualizer key="linear" mode="linear" />;
-  if (topicId === "binary-search") return <SearchVisualizer key="binary" mode="binary" />;
-  return <HashingVisualizer />;
+export function SearchHashSectionRouter({
+  topicId,
+  prefill,
+}: {
+  topicId: TopicId;
+  prefill?: TopicPrefill;
+}) {
+  if (topicId === "linear-search") {
+    return (
+      <SearchVisualizer
+        key="linear"
+        mode="linear"
+        prefill={prefill?.topicId === "linear-search" ? prefill : undefined}
+      />
+    );
+  }
+  if (topicId === "binary-search") {
+    return (
+      <SearchVisualizer
+        key="binary"
+        mode="binary"
+        prefill={prefill?.topicId === "binary-search" ? prefill : undefined}
+      />
+    );
+  }
+  return <HashingVisualizer prefill={prefill?.topicId === "hashing" ? prefill : undefined} />;
 }
