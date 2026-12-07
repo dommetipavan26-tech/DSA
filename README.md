@@ -86,7 +86,7 @@ Use the top-right **Scan Question** button to upload, drop, or `Ctrl+V` paste a 
 
 - **Vercel deployment (recommended):** Add a free Google AI Studio `GEMINI_API_KEY` in **Vercel → Project Settings → Environment Variables** (optional `GEMINI_MODEL`; defaults to `gemini-3.8-flash` with automatic free-tier fallback across `gemini-3.6-flash`, `gemini-3.5-flash-lite`, and `gemini-4-hydrogen`).
 - **Local testing with `/api/analyze`:** Put `GEMINI_API_KEY=...` in `.env.local` (gitignored) and run `npx vercel dev`.
-- **GitHub Pages / offline single-file bundle:** All 29 visualizers work offline as before; in the Scan Question modal, you can also expand **Session API key** to use a temporary in-memory key for that browser tab.
+- **GitHub Pages / offline single-file bundle:** All 29 visualizers work offline as before; AI question scanning uses the Vercel `/api/analyze` serverless function.
 
 ## Deployment & offline use
 

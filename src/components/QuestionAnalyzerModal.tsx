@@ -4,9 +4,7 @@ import {
   ArrowRight,
   Camera,
   CheckCircle2,
-  ChevronDown,
   ImagePlus,
-  KeyRound,
   Loader2,
   RotateCcw,
   Sparkles,
@@ -15,18 +13,6 @@ import {
 } from "lucide-react";
 import { TOPICS } from "../data/syllabus";
 import {
-  ANALYZER_RESPONSE_JSON_SCHEMA,
-  ANALYZER_SYSTEM_INSTRUCTION,
-  GEMINI_ATTEMPT_TIMEOUT_MS,
-  GEMINI_FINAL_ATTEMPT_TIMEOUT_MS,
-  buildAnalyzerUserPrompt,
-  buildGeminiModelCandidates,
-  extractInteractionOutputText,
-  getGeminiThinkingLevel,
-  isTransientGeminiError,
-  markGeminiModelBusy,
-  markGeminiModelHealthy,
-  parseGeminiJsonText,
   createDefaultPrefill,
   sanitizeAnalysisResponse,
   validateTopicPrefill,
@@ -81,170 +67,6 @@ function adaptPrefillToTopic(current: TopicPrefill, nextId: AnalyzableTopicId): 
   }
 
   return base;
-}
-
-async function requestDirectInteraction(
-  apiKey: string,
-  model: string,
-  userPrompt: string,
-  image: PreparedImage,
-  timeoutMs: number
-): Promise<AnalyzeResponse> {
-  const controller = new AbortController();
-  let timedOut = false;
-  const timer = window.setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-
-  let res: Response;
-  try {
-    res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model,
-        store: false,
-        system_instruction: ANALYZER_SYSTEM_INSTRUCTION,
-        generation_config: {
-          thinking_level: getGeminiThinkingLevel(model),
-        },
-        input: [
-          { type: "text", text: userPrompt },
-          {
-            type: "image",
-            data: image.base64,
-            mime_type: image.mimeType,
-          },
-        ],
-        response_format: {
-          type: "text",
-          mime_type: "application/json",
-          schema: ANALYZER_RESPONSE_JSON_SCHEMA,
-        },
-      }),
-    });
-  } catch (err) {
-    if (timedOut) {
-      throw Object.assign(
-        new Error(`${model} took longer than ${Math.round(timeoutMs / 1000)}s to respond.`),
-        { status: 504, fatal: false }
-      );
-    }
-    throw err;
-  } finally {
-    window.clearTimeout(timer);
-  }
-
-  if (!res.ok) {
-    let detail = "";
-    try {
-      const errJson = (await res.json()) as {
-        error?: { message?: string; status?: string };
-        message?: string;
-      };
-      detail = errJson?.error?.message || errJson?.message || "";
-    } catch {
-      // Ignore unparseable error payloads.
-    }
-
-    if (res.status === 401 || res.status === 403) {
-      throw Object.assign(
-        new Error(detail || "That Gemini API key was rejected. Check the key and try again."),
-        { status: res.status, fatal: true }
-      );
-    }
-    if (res.status === 400) {
-      throw Object.assign(
-        new Error(detail ? `Gemini (400): ${detail}` : "Gemini rejected the request (400)."),
-        { status: res.status, fatal: true }
-      );
-    }
-
-    const msg =
-      detail
-        ? `Gemini (${res.status}): ${detail}`
-        : res.status === 429
-        ? "Free Gemini API quota is temporarily busy. Wait a few seconds and retry."
-        : `Gemini request failed (${res.status}).`;
-    throw Object.assign(new Error(msg), {
-      status: res.status,
-      fatal: !isTransientGeminiError(res.status, detail || msg),
-    });
-  }
-
-  const rawText = extractInteractionOutputText(await res.json());
-  if (!rawText.trim()) {
-    throw Object.assign(
-      new Error("Gemini returned an empty response. Try a clearer crop of the question."),
-      { status: 502, fatal: false }
-    );
-  }
-
-  return sanitizeAnalysisResponse(parseGeminiJsonText(rawText));
-}
-
-async function analyzeViaDirectSessionKey(
-  rawApiKey: string,
-  image: PreparedImage,
-  extraPrompt: string,
-  onStatus?: (message: string) => void
-): Promise<AnalyzeResponse> {
-  const apiKey = rawApiKey
-    .trim()
-    .replace(/^GEMINI_API_KEY\s*=\s*/i, "")
-    .replace(/^["']|["']$/g, "")
-    .trim();
-
-  const userPrompt = buildAnalyzerUserPrompt(extraPrompt);
-  const candidates = buildGeminiModelCandidates();
-  let lastTransient: { status?: number; message: string } | null = null;
-
-  for (let i = 0; i < candidates.length; i++) {
-    const model = candidates[i];
-    const timeoutMs =
-      i === candidates.length - 1 ? GEMINI_FINAL_ATTEMPT_TIMEOUT_MS : GEMINI_ATTEMPT_TIMEOUT_MS;
-    if (i > 0) {
-      onStatus?.(`${candidates[i - 1]} busy — switching to ${model}...`);
-    }
-
-    try {
-      const result = await requestDirectInteraction(apiKey, model, userPrompt, image, timeoutMs);
-      markGeminiModelHealthy(model);
-      return result;
-    } catch (err) {
-      const tagged = err as { status?: number; fatal?: boolean };
-      const message = err instanceof Error ? err.message : String(err);
-
-      // Network/CORS errors ("Failed to fetch") or fatal auth/400 errors should not loop across models.
-      if (tagged.fatal || message.toLowerCase().includes("failed to fetch")) {
-        throw err instanceof Error ? err : new Error(message);
-      }
-
-      if (tagged.status !== undefined || isTransientGeminiError(tagged.status, message) || err instanceof SyntaxError) {
-        markGeminiModelBusy(model);
-        lastTransient = { status: tagged.status, message };
-        continue;
-      }
-
-      throw err instanceof Error ? err : new Error(message);
-    }
-  }
-
-  if (lastTransient?.status === 429) {
-    throw new Error(
-      "Free Gemini API quota is temporarily busy across backup models. Wait a few seconds and retry."
-    );
-  }
-  throw new Error(
-    lastTransient?.message
-      ? `${lastTransient.message} (Tried backup free models too — wait a few seconds and retry.)`
-      : "Free Gemini models are temporarily busy right now. Please try again in a few seconds."
-  );
 }
 
 function PrefillEditor({
@@ -891,13 +713,10 @@ export function QuestionAnalyzerModal({
 
   const [image, setImage] = useState<PreparedImage | null>(null);
   const [extraPrompt, setExtraPrompt] = useState("");
-  const [sessionApiKey, setSessionApiKey] = useState("");
-  const [showKeyBox, setShowKeyBox] = useState(false);
 
   const [isDragging, setIsDragging] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
-  const [statusNote, setStatusNote] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
@@ -962,74 +781,56 @@ export function QuestionAnalyzerModal({
     }
 
     setAnalyzing(true);
-    setStatusNote(null);
     setErrorMsg(null);
     setResult(null);
     setEditedPrefill(null);
 
     try {
-      let data: AnalyzeResponse;
-      if (sessionApiKey.trim()) {
-        data = await analyzeViaDirectSessionKey(
-          sessionApiKey,
-          image,
-          extraPrompt,
-          setStatusNote
-        );
-      } else {
-        const res = await fetch("/api/analyze", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            imageBase64: image.base64,
-            mimeType: image.mimeType,
-            extraPrompt: extraPrompt.trim(),
-          }),
-        });
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageBase64: image.base64,
+          mimeType: image.mimeType,
+          extraPrompt: extraPrompt.trim(),
+        }),
+      });
 
-        const contentType = res.headers.get("content-type") || "";
-        if (!contentType.includes("application/json")) {
-          if (res.status === 404) {
-            setShowKeyBox(true);
-            throw new Error(
-              "The /api/analyze endpoint is unavailable on this static build. Deploy on Vercel, or paste a temporary Google AI Studio key below for this session."
-            );
-          }
-          throw new Error(`Unexpected server response (${res.status}).`);
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        if (res.status === 404) {
+          throw new Error(
+            "The /api/analyze endpoint is unavailable on this static build. Please use the hosted Vercel deployment."
+          );
         }
-
-        const payload = (await res.json()) as AnalyzeResponse & { error?: string };
-        if (!res.ok) {
-          if (res.status === 503 && (payload.error || "").includes("GEMINI_API_KEY")) {
-            setShowKeyBox(true);
-          }
-          throw new Error(payload.error || `Analysis failed (${res.status}).`);
-        }
-        data = sanitizeAnalysisResponse(payload);
+        throw new Error(`Unexpected server response (${res.status}).`);
       }
 
+      const payload = (await res.json()) as AnalyzeResponse & { error?: string };
+      if (!res.ok) {
+        throw new Error(payload.error || `Analysis failed (${res.status}).`);
+      }
+
+      const data = sanitizeAnalysisResponse(payload);
       setResult(data);
       setEditedPrefill(data.prefill);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to analyze question.";
       if (msg.toLowerCase().includes("failed to fetch")) {
-        setShowKeyBox(true);
         setErrorMsg(
-          "Could not reach /api/analyze (are you running offline or on static hosting?). You can use a session-only Gemini key below or deploy on Vercel."
+          "Could not reach /api/analyze. Check your connection or try again in a moment."
         );
       } else {
         setErrorMsg(msg);
       }
     } finally {
       setAnalyzing(false);
-      setStatusNote(null);
     }
   };
 
   const resetAll = () => {
     setImage(null);
     setExtraPrompt("");
-    setStatusNote(null);
     setErrorMsg(null);
     setResult(null);
     setEditedPrefill(null);
@@ -1187,9 +988,6 @@ export function QuestionAnalyzerModal({
                       Change Image
                     </StudioBtn>
                   </div>
-                  {analyzing && statusNote && (
-                    <p className="font-mono text-[11px] text-amber-300/90">{statusNote}</p>
-                  )}
                 </div>
               </div>
             </div>
@@ -1346,50 +1144,6 @@ export function QuestionAnalyzerModal({
               </div>
             </div>
           )}
-
-          {/* Privacy note + Optional session-only key for offline/GitHub Pages fallback */}
-          <div className="space-y-2 border-t border-[#ededed]/[0.07] pt-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#93939a]">
-              <span>
-                Processed in memory only &mdash; nothing is saved. Upload DSA questions only.
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowKeyBox((v) => !v)}
-                className="inline-flex items-center gap-1 text-[#a1a1a6] hover:text-[#ededed] cursor-pointer"
-              >
-                <KeyRound className="h-3 w-3" />
-                Session API key
-                <ChevronDown
-                  className={`h-3 w-3 transition-transform ${showKeyBox ? "rotate-180" : ""}`}
-                />
-              </button>
-            </div>
-
-            {showKeyBox && (
-              <div className="rounded-lg border border-[#ededed]/[0.08] bg-[#0f0f10] p-3">
-                <p className="mb-2 text-[11px] leading-relaxed text-[#93939a]">
-                  Optional: if you opened the offline HTML or static GitHub Pages build instead of
-                  Vercel, paste a free{" "}
-                  <a
-                    href="https://aistudio.google.com/apikey"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-amber-400 underline"
-                  >
-                    Google AI Studio
-                  </a>{" "}
-                  key for this tab only (kept in memory, cleared on reload).
-                </p>
-                <StudioInput
-                  type="password"
-                  placeholder="Optional Gemini API key (leave blank on Vercel)"
-                  value={sessionApiKey}
-                  onChange={(e) => setSessionApiKey(e.target.value)}
-                />
-              </div>
-            )}
-          </div>
         </div>
       </div>
     </div>
