@@ -28,6 +28,7 @@ import {
 import { AnimatedGroup } from "./components/ui/motion-primitives";
 import { MorphingPillTabs } from "./components/ui/primitives-21st";
 import { HeroSpecimen } from "./components/ui/hero-specimen";
+import { LandingPage } from "./components/LandingPage";
 import { QuestionAnalyzerModal } from "./components/QuestionAnalyzerModal";
 import type { AnalyzableTopicId, TopicPrefill } from "./lib/analyzerSchema";
 import { AnalysisSectionRouter } from "./visualizers/AnalysisVisualizer";
@@ -40,6 +41,13 @@ import { SearchHashSectionRouter } from "./visualizers/SearchHashVisualizer";
 const RECENT_STORAGE_KEY = "dsa-studio-recent-topics";
 const DEFAULT_RECENT_TOPICS: TopicId[] = ["quick-sort", "binary-tree", "dijkstra"];
 
+type ViewMode = "landing" | "workbench";
+
+interface AppRoute {
+  mode: ViewMode;
+  topicId: TopicId;
+}
+
 const CATEGORY_ICON: Record<Exclude<CategoryId, "all">, React.ReactNode> = {
   analysis: <Activity className="h-4 w-4" strokeWidth={1.6} />,
   linear: <Layers className="h-4 w-4" strokeWidth={1.6} />,
@@ -49,11 +57,21 @@ const CATEGORY_ICON: Record<Exclude<CategoryId, "all">, React.ReactNode> = {
   graphs: <Network className="h-4 w-4" strokeWidth={1.6} />,
 };
 
-function readTopicFromHash(): TopicId {
-  if (typeof window === "undefined") return "home";
+function readRouteFromHash(): AppRoute {
+  if (typeof window === "undefined") {
+    return { mode: "landing", topicId: "home" };
+  }
   const raw = window.location.hash.replace(/^#\/?/, "").trim();
-  if (!raw || raw === "syllabus-grid") return "home";
-  return VALID_TOPIC_IDS.has(raw) ? (raw as TopicId) : "home";
+  if (!raw || raw === "landing" || raw === "features" || raw === "scanner" || raw === "modules") {
+    return { mode: "landing", topicId: "home" };
+  }
+  if (raw === "overview" || raw === "workbench" || raw === "syllabus-grid") {
+    return { mode: "workbench", topicId: "home" };
+  }
+  if (VALID_TOPIC_IDS.has(raw)) {
+    return { mode: "workbench", topicId: raw as TopicId };
+  }
+  return { mode: "landing", topicId: "home" };
 }
 
 function readInitialRecentTopics(): TopicId[] {
@@ -127,7 +145,8 @@ function BrandMark() {
 }
 
 export function App() {
-  const [activeTopic, setActiveTopic] = useState<TopicId>(() => readTopicFromHash());
+  const [viewMode, setViewMode] = useState<ViewMode>(() => readRouteFromHash().mode);
+  const [activeTopic, setActiveTopic] = useState<TopicId>(() => readRouteFromHash().topicId);
   const [homeCategory, setHomeCategory] = useState<CategoryId>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [recentTopicIds, setRecentTopicIds] = useState<TopicId[]>(readInitialRecentTopics);
@@ -167,9 +186,40 @@ export function App() {
     });
   }, [homeCategory, searchQuery]);
 
+  const openLanding = useCallback(() => {
+    setViewMode("landing");
+    setActiveTopic("home");
+    setLaunchedPrefill(null);
+    sidebar.setMobileOpen(false);
+    sidebar.setPinned(false);
+    if (window.location.hash && window.location.hash !== "#/") {
+      window.history.pushState(null, "", "#/");
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [sidebar]);
+
+  const openWorkbench = useCallback(
+    (category?: CategoryId) => {
+      setViewMode("workbench");
+      setActiveTopic("home");
+      setLaunchedPrefill(null);
+      if (category) {
+        setHomeCategory(category);
+      }
+      sidebar.setMobileOpen(false);
+      const nextHash = "#/overview";
+      if (window.location.hash !== nextHash) {
+        window.history.pushState(null, "", nextHash);
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [sidebar]
+  );
+
   const navigateTopic = useCallback(
     (id: TopicId) => {
       setLaunchedPrefill(null);
+      setViewMode("workbench");
       setActiveTopic(id);
       sidebar.setMobileOpen(false);
       if (id !== "home") {
@@ -183,7 +233,7 @@ export function App() {
           return next;
         });
       }
-      const nextHash = id === "home" ? "#/" : `#/${id}`;
+      const nextHash = id === "home" ? "#/overview" : `#/${id}`;
       if (window.location.hash !== nextHash) {
         window.history.pushState(null, "", nextHash);
       }
@@ -195,6 +245,7 @@ export function App() {
   const handleLaunchAnalyzedTopic = useCallback(
     (prefill: TopicPrefill) => {
       setAnalyzerOpen(false);
+      setViewMode("workbench");
       setLaunchedPrefill((prev) => ({
         nonce: (prev?.nonce ?? 0) + 1,
         data: prefill,
@@ -225,7 +276,9 @@ export function App() {
   // Sync browser Back / Forward / hash navigation.
   useEffect(() => {
     const onHashOrPop = () => {
-      setActiveTopic(readTopicFromHash());
+      const route = readRouteFromHash();
+      setViewMode(route.mode);
+      setActiveTopic(route.topicId);
       sidebar.setMobileOpen(false);
     };
     window.addEventListener("hashchange", onHashOrPop);
@@ -236,9 +289,10 @@ export function App() {
     };
   }, [sidebar]);
 
-  // Ctrl/Cmd + K opens sidebar and focuses topic search.
+  // Ctrl/Cmd + K opens sidebar and focuses topic search inside workbench.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (viewMode !== "workbench") return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (sidebar.isTapMode) {
@@ -254,7 +308,7 @@ export function App() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [sidebar]);
+  }, [sidebar, viewMode]);
 
   // Build Recent + Module sections for the reusable CollapsibleSidebar.
   const sidebarSections: SidebarSection[] = useMemo(() => {
@@ -345,100 +399,116 @@ export function App() {
   const showHeaderBrand = sidebar.isTapMode || !sidebar.isPinned;
 
   return (
-    <div className="flex min-h-screen bg-[var(--surface-page)] text-[var(--text-primary)]">
-      {/* Reusable Claude-style Collapsible Sidebar Drawer */}
-      <CollapsibleSidebar
-        controller={sidebar}
-        navLabel="Syllabus navigation"
-        logo={{
-          icon: <BrandMark />,
-          title: "DSA Studio",
-          onClick: () => navigateTopic("home"),
-        }}
-        primaryAction={{
-          label: "Overview",
-          icon: <Compass className="h-4 w-4 text-[var(--sidebar-accent)]" strokeWidth={1.65} />,
-          active: activeTopic === "home",
-          onClick: () => navigateTopic("home"),
-        }}
-        search={{
-          value: searchQuery,
-          onChange: setSearchQuery,
-          placeholder: "Filter topics",
-          shortcutLabel: isMac ? "⌘K" : "Ctrl K",
-          inputId: "sidebar-search-input",
-          ariaLabel: "Filter syllabus topics",
-        }}
-        sections={sidebarSections}
-        emptyState={
-          <div className="mt-4 rounded-xl border border-[var(--sidebar-border)] bg-[var(--sidebar-surface)] p-4 text-center">
-            <p className="text-xs text-[var(--sidebar-text-secondary)]">
-              No topics match &ldquo;{searchQuery}&rdquo;
-            </p>
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className="mt-2 text-xs font-medium text-[var(--sidebar-accent-text)] hover:underline cursor-pointer"
-            >
-              Clear filter
-            </button>
-          </div>
-        }
-      />
-
-      {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar: Simple sidebar button beside DSA Studio */}
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--surface-page)]/95 px-4 backdrop-blur-sm lg:px-6">
-          <div className="flex shrink-0 items-center gap-2.5">
-            {showHeaderBrand && (
-              <>
-                <SidebarTriggerButton controller={sidebar} />
+    <>
+      {viewMode === "landing" ? (
+        <LandingPage
+          onOpenWorkbench={openWorkbench}
+          onOpenScanner={() => setAnalyzerOpen(true)}
+        />
+      ) : (
+        <div className="flex min-h-screen bg-[var(--surface-page)] text-[var(--text-primary)]">
+          {/* Reusable Claude-style Collapsible Sidebar Drawer */}
+          <CollapsibleSidebar
+            controller={sidebar}
+            navLabel="Syllabus navigation"
+            logo={{
+              icon: <BrandMark />,
+              title: "DSA Studio",
+              onClick: () => navigateTopic("home"),
+            }}
+            primaryAction={{
+              label: "Overview",
+              icon: <Compass className="h-4 w-4 text-[var(--sidebar-accent)]" strokeWidth={1.65} />,
+              active: activeTopic === "home",
+              onClick: () => navigateTopic("home"),
+            }}
+            search={{
+              value: searchQuery,
+              onChange: setSearchQuery,
+              placeholder: "Filter topics",
+              shortcutLabel: isMac ? "⌘K" : "Ctrl K",
+              inputId: "sidebar-search-input",
+              ariaLabel: "Filter syllabus topics",
+            }}
+            sections={sidebarSections}
+            emptyState={
+              <div className="mt-4 rounded-xl border border-[var(--sidebar-border)] bg-[var(--sidebar-surface)] p-4 text-center">
+                <p className="text-xs text-[var(--sidebar-text-secondary)]">
+                  No topics match &ldquo;{searchQuery}&rdquo;
+                </p>
                 <button
                   type="button"
-                  onClick={() => navigateTopic("home")}
-                  className="flex shrink-0 items-center gap-2.5 text-left whitespace-nowrap cursor-pointer"
+                  onClick={() => setSearchQuery("")}
+                  className="mt-2 text-xs font-medium text-[var(--sidebar-accent-text)] hover:underline cursor-pointer"
                 >
-                  <BrandMark />
-                  <span className="text-base font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
-                    DSA Studio
-                  </span>
+                  Clear filter
                 </button>
-              </>
-            )}
-          </div>
-
-          <div className="flex min-w-0 flex-1 items-center justify-end gap-2.5 sm:gap-3">
-            {currentMeta ? (
-              <div className="hidden min-w-0 items-center gap-2 text-xs text-[var(--text-muted)] md:flex">
-                <span className="shrink-0 font-mono">{currentMeta.moduleTag}</span>
-                <span className="shrink-0">·</span>
-                <span className="truncate font-medium text-[var(--text-secondary)]">
-                  {currentMeta.title}
-                </span>
               </div>
-            ) : (
-              <div className="hidden items-center gap-2 text-xs text-[var(--text-muted)] md:flex">
-                <span className="font-mono">29 topics</span>
-                <span>·</span>
-                <span>6 modules</span>
+            }
+          />
+
+          {/* Main Column */}
+          <div className="flex min-w-0 flex-1 flex-col">
+            {/* Top Bar: Simple sidebar button beside DSA Studio */}
+            <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--surface-page)]/95 px-4 backdrop-blur-sm lg:px-6">
+              <div className="flex shrink-0 items-center gap-2.5">
+                {showHeaderBrand && (
+                  <>
+                    <SidebarTriggerButton controller={sidebar} />
+                    <button
+                      type="button"
+                      onClick={() => navigateTopic("home")}
+                      className="flex shrink-0 items-center gap-2.5 text-left whitespace-nowrap cursor-pointer"
+                    >
+                      <BrandMark />
+                      <span className="text-base font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                        DSA Studio
+                      </span>
+                    </button>
+                  </>
+                )}
               </div>
-            )}
 
-            <button
-              type="button"
-              onClick={() => setAnalyzerOpen(true)}
-              aria-label="Scan DSA question photo"
-              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/12 px-3 text-xs font-medium text-amber-300 transition-colors duration-150 hover:border-amber-400/60 hover:bg-amber-500/20 cursor-pointer"
-            >
-              <Camera className="h-3.5 w-3.5 text-amber-400" strokeWidth={1.75} />
-              <span>Scan Question</span>
-            </button>
-          </div>
-        </header>
+              <div className="flex min-w-0 flex-1 items-center justify-end gap-2.5 sm:gap-3">
+                {currentMeta ? (
+                  <div className="hidden min-w-0 items-center gap-2 text-xs text-[var(--text-muted)] md:flex">
+                    <span className="shrink-0 font-mono">{currentMeta.moduleTag}</span>
+                    <span className="shrink-0">·</span>
+                    <span className="truncate font-medium text-[var(--text-secondary)]">
+                      {currentMeta.title}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="hidden items-center gap-2 text-xs text-[var(--text-muted)] md:flex">
+                    <span className="font-mono">29 topics</span>
+                    <span>·</span>
+                    <span>6 modules</span>
+                  </div>
+                )}
 
-        {/* Main Content Area */}
-        <main className="min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={openLanding}
+                  aria-label="Return to landing page"
+                  className="inline-flex h-9 shrink-0 items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-card)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  Home
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAnalyzerOpen(true)}
+                  aria-label="Scan DSA question photo"
+                  className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/12 px-3 text-xs font-medium text-amber-300 transition-colors duration-150 hover:border-amber-400/60 hover:bg-amber-500/20 cursor-pointer"
+                >
+                  <Camera className="h-3.5 w-3.5 text-amber-400" strokeWidth={1.75} />
+                  <span>Scan Question</span>
+                </button>
+              </div>
+            </header>
+
+            {/* Main Content Area */}
+            <main className="min-w-0 flex-1">
           <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:py-8">
             {activeTopic === "home" ? (
               <div className="space-y-12">
@@ -614,9 +684,11 @@ export function App() {
                 </VisualizerErrorBoundary>
               </div>
             )}
+              </div>
+            </main>
           </div>
-        </main>
-      </div>
+        </div>
+      )}
 
       <QuestionAnalyzerModal
         open={analyzerOpen}
@@ -627,7 +699,7 @@ export function App() {
           navigateTopic(topicId);
         }}
       />
-    </div>
+    </>
   );
 }
 
