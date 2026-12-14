@@ -34,6 +34,7 @@ const SORT_INFO: Record<
     points: string[];
     complexities: { op: string; best: string; avg: string; worst: string; space: string }[];
     javaCode: string;
+    cCode: string;
   }
 > = {
   "selection-sort": {
@@ -56,6 +57,14 @@ const SORT_INFO: Record<
     int tmp = a[i]; a[i] = a[min]; a[min] = tmp;
   }
 }`,
+    cCode: `void selectionSort(int a[], int n) {
+  for (int i = 0; i < n - 1; i++) {
+    int min = i;
+    for (int j = i + 1; j < n; j++)
+      if (a[j] < a[min]) min = j;
+    int tmp = a[i]; a[i] = a[min]; a[min] = tmp;
+  }
+}`,
   },
   "insertion-sort": {
     name: "Insertion Sort",
@@ -70,6 +79,16 @@ const SORT_INFO: Record<
     ],
     javaCode: `static void insertionSort(int[] a) {
   for (int i = 1; i < a.length; i++) {
+    int key = a[i], j = i - 1;
+    while (j >= 0 && a[j] > key) {
+      a[j + 1] = a[j];
+      j--;
+    }
+    a[j + 1] = key;
+  }
+}`,
+    cCode: `void insertionSort(int a[], int n) {
+  for (int i = 1; i < n; i++) {
     int key = a[i], j = i - 1;
     while (j >= 0 && a[j] > key) {
       a[j + 1] = a[j];
@@ -111,6 +130,19 @@ static int partition(int[] a, int lo, int hi) {
   int t = a[i + 1]; a[i + 1] = a[hi]; a[hi] = t;
   return i + 1;
 }`,
+    cCode: `void quickSort(int a[], int lo, int hi) {
+  if (lo >= hi) return;
+  int p = partition(a, lo, hi);
+  quickSort(a, lo, p - 1);
+  quickSort(a, p + 1, hi);
+}
+int partition(int a[], int lo, int hi) {
+  int pivot = a[hi], i = lo - 1;
+  for (int j = lo; j < hi; j++)
+    if (a[j] <= pivot) { int t = a[++i]; a[i] = a[j]; a[j] = t; }
+  int t = a[i + 1]; a[i + 1] = a[hi]; a[hi] = t;
+  return i + 1;
+}`,
   },
   "merge-sort": {
     name: "Merge Sort",
@@ -131,6 +163,13 @@ static int partition(int[] a, int lo, int hi) {
       },
     ],
     javaCode: `static void mergeSort(int[] a, int lo, int hi) {
+  if (lo >= hi) return;
+  int mid = lo + (hi - lo) / 2;
+  mergeSort(a, lo, mid);
+  mergeSort(a, mid + 1, hi);
+  merge(a, lo, mid, hi);
+}`,
+    cCode: `void mergeSort(int a[], int lo, int hi) {
   if (lo >= hi) return;
   int mid = lo + (hi - lo) / 2;
   mergeSort(a, lo, mid);
@@ -159,6 +198,14 @@ static int partition(int[] a, int lo, int hi) {
     ],
     javaCode: `static void heapSort(int[] a) {
   int n = a.length;
+  for (int i = n / 2 - 1; i >= 0; i--) heapify(a, n, i);
+  for (int end = n - 1; end > 0; end--) {
+    int t = a[0]; a[0] = a[end]; a[end] = t;
+    heapify(a, end, 0);
+  }
+}`,
+    cCode: `void heapSort(int a[], int n) {
+  /* build max-heap in place */
   for (int i = n / 2 - 1; i >= 0; i--) heapify(a, n, i);
   for (int end = n - 1; end > 0; end--) {
     int t = a[0]; a[0] = a[end]; a[end] = t;
@@ -754,8 +801,10 @@ export function SortingVisualizer({
             />
             <SyncedCodePanel
               filename={`${info.name.replace(/\s+/g, "")}.java`}
+              cFilename={`${info.name.replace(/\s+/g, "").toLowerCase()}.c`}
               methodTag={isMergeTree ? "divide & merge" : "live trace"}
               code={info.javaCode}
+              cCode={info.cCode}
               activeLine={
                 isMergeTree
                   ? pb.stepIdx === 0
@@ -930,6 +979,7 @@ export function SortingVisualizer({
             keyPoints={info.points}
             complexities={info.complexities}
             javaCode={info.javaCode}
+            cCode={info.cCode}
           />
         }
       />

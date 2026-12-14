@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { motion } from "motion/react";
+import { useCodeLanguage } from "../../hooks/useCodeLanguage";
 import {
   AlertTriangle,
   ChevronLeft,
@@ -358,13 +359,19 @@ export function ConceptNotesGrid({
   keyPoints,
   complexities,
   javaCode,
+  cCode,
 }: {
   intuition: string;
   keyPoints: string[];
   complexities?: { op: string; best: string; avg: string; worst: string; space?: string }[];
   javaCode?: string;
+  cCode?: string;
 }) {
   const [showCode, setShowCode] = useState(false);
+  const { lang, setLang } = useCodeLanguage();
+  const hasC = Boolean(cCode);
+  const showingC = hasC && lang === "c";
+  const activeCode = showingC && cCode ? cCode : javaCode;
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -383,21 +390,55 @@ export function ConceptNotesGrid({
 
       <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-[#ededed]/[0.08] bg-[#19191b] p-4 sm:p-5">
         <div>
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-medium text-[#ededed]">
               {complexities && complexities.length > 0
                 ? "Time & space complexity"
                 : "Reference implementation"}
             </h3>
-            {javaCode && (
-              <button
-                type="button"
-                onClick={() => setShowCode((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#ededed]/[0.1] bg-[#232325] px-2.5 py-1 text-xs font-medium text-[#a1a1a6] transition-colors duration-150 hover:border-[#ededed]/[0.2] hover:text-[#ededed] cursor-pointer"
-              >
-                <Code2 className="h-4 w-4 text-[#93939a]" strokeWidth={1.5} />
-                {showCode ? "Hide Java code" : "View Java code"}
-              </button>
+            {activeCode && (
+              <div className="flex items-center gap-2">
+                {hasC && (
+                  <div
+                    className="inline-flex rounded-lg border border-[#ededed]/[0.1] bg-[#141415] p-0.5 font-mono text-[11px]"
+                    role="group"
+                    aria-label="Reference code language"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setLang("java")}
+                      className={`rounded-md px-2 py-0.5 transition-colors cursor-pointer ${
+                        !showingC
+                          ? "bg-amber-500/20 font-semibold text-amber-300"
+                          : "text-[#93939a] hover:text-[#ededed]"
+                      }`}
+                    >
+                      Java
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLang("c")}
+                      className={`rounded-md px-2 py-0.5 transition-colors cursor-pointer ${
+                        showingC
+                          ? "bg-amber-500/20 font-semibold text-amber-300"
+                          : "text-[#93939a] hover:text-[#ededed]"
+                      }`}
+                    >
+                      C
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowCode((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#ededed]/[0.1] bg-[#232325] px-2.5 py-1 text-xs font-medium text-[#a1a1a6] transition-colors duration-150 hover:border-[#ededed]/[0.2] hover:text-[#ededed] cursor-pointer"
+                >
+                  <Code2 className="h-4 w-4 text-[#93939a]" strokeWidth={1.5} />
+                  {showCode
+                    ? `Hide ${showingC ? "C" : "Java"} code`
+                    : `View ${showingC ? "C" : "Java"} code`}
+                </button>
+              </div>
             )}
           </div>
 
@@ -428,16 +469,16 @@ export function ConceptNotesGrid({
             </div>
           )}
 
-          {(!complexities || complexities.length === 0) && javaCode && !showCode && (
+          {(!complexities || complexities.length === 0) && activeCode && !showCode && (
             <p className="mt-3 text-xs leading-relaxed text-[#93939a]">
-              Click &ldquo;View Java code&rdquo; above to inspect the reference implementation for this structure.
+              Click &ldquo;View {showingC ? "C" : "Java"} code&rdquo; above to inspect the reference implementation for this structure.
             </p>
           )}
         </div>
 
-        {showCode && javaCode && (
+        {showCode && activeCode && (
           <pre className="mt-4 overflow-x-auto rounded-lg border border-[#ededed]/[0.08] bg-[#0f0f10] p-4 font-mono text-xs leading-relaxed text-[#ededed]">
-            <code>{javaCode}</code>
+            <code>{activeCode}</code>
           </pre>
         )}
       </div>

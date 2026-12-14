@@ -15,7 +15,9 @@ import {
 } from "../components/ui/input-helpers";
 import { usePlayback } from "../hooks/usePlayback";
 import {
+  AVL_DELETE_C,
   AVL_DELETE_JAVA,
+  AVL_INSERT_C,
   AVL_INSERT_JAVA,
   avlBF,
   avlH,
@@ -522,6 +524,11 @@ function TreeBasicsVisualizer({
   if (n == null) return true;
   if ((n.left == null) != (n.right == null)) return false;
   return isFull(n.left) && isFull(n.right);
+}`}
+          cCode={`int isFull(struct Node* n) {
+  if (n == NULL) return 1;
+  if ((n->left == NULL) != (n->right == NULL)) return 0;
+  return isFull(n->left) && isFull(n->right);
 }`}
         />
       }
@@ -1043,6 +1050,12 @@ function BinaryTreeVisualizer({
   else if (val > root.val) root.right = insert(root.right, val);
   return root;
 }`}
+            cCode={`struct Node* insert(struct Node* root, int val) {
+  if (root == NULL) return createNode(val);
+  if (val < root->val) root->left = insert(root->left, val);
+  else if (val > root->val) root->right = insert(root->right, val);
+  return root;
+}`}
           />
         }
       />
@@ -1239,8 +1252,10 @@ function AVLTreeVisualizer({
           />
           <SyncedCodePanel
             filename="AVLTree.java"
+            cFilename="avl_tree.c"
             methodTag={cur.codeMode === "delete" ? "delete()" : "insert()"}
             code={cur.codeMode === "delete" ? AVL_DELETE_JAVA : AVL_INSERT_JAVA}
+            cCode={cur.codeMode === "delete" ? AVL_DELETE_C : AVL_INSERT_C}
             activeLine={cur.codeLine}
             variables={cur.vars}
           />
@@ -1376,6 +1391,12 @@ function AVLTreeVisualizer({
           javaCode={`AVLNode rotateRight(AVLNode y) {
   AVLNode x = y.left, t2 = x.right;
   x.right = y; y.left = t2;
+  updateHeight(y); updateHeight(x);
+  return x;
+}`}
+          cCode={`struct Node* rotateRight(struct Node* y) {
+  struct Node *x = y->left, *t2 = x->right;
+  x->right = y; y->left = t2;
   updateHeight(y); updateHeight(x);
   return x;
 }`}
@@ -1664,6 +1685,15 @@ function ExpressionTreeVisualizer({
     case "*" -> l * r; case "/" -> l / r;
     default -> Math.pow(l, r);
   };
+}`}
+            cCode={`double eval(struct ExprNode* n) {
+  if (n->left == NULL && n->right == NULL) return atof(n->val);
+  double l = eval(n->left), r = eval(n->right);
+  switch (n->val[0]) {
+    case '+': return l + r; case '-': return l - r;
+    case '*': return l * r; case '/': return l / r;
+    default:  return pow(l, r);
+  }
 }`}
           />
         }
