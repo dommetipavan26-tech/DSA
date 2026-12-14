@@ -7,6 +7,7 @@ import {
   PlaybackDock,
   VisualizerWorkspace,
 } from "../components/ui/primitives-21st";
+import { ExpressionConverterPanel } from "../components/ui/ExpressionConverterPanel";
 import {
   InspectorBlock,
   PresetRow,
@@ -712,7 +713,7 @@ function StackVisualizer({
       : [];
     return parsed.length ? parsed : [15, 30, 45];
   }, [prefill]);
-  const [tab, setTab] = useState<"ops" | "postfix">(prefill?.stackTab ?? "ops");
+  const [tab, setTab] = useState<"ops" | "postfix" | "convert">(prefill?.stackTab ?? "ops");
   const [stack, setStack] = useState<KeyedNum[]>(() =>
     initialNums.map((val, i) => ({ id: i + 1, val }))
   );
@@ -763,6 +764,7 @@ function StackVisualizer({
         options={[
           { id: "ops", label: "Stack Push / Pop (LIFO)" },
           { id: "postfix", label: "Postfix Expression Evaluator" },
+          { id: "convert", label: "Infix / Prefix / Postfix" },
         ]}
       />
 
@@ -896,6 +898,8 @@ int popped = stack.pop(); // O(1)`}
             />
           }
         />
+      ) : tab === "convert" ? (
+        <ExpressionConverterPanel />
       ) : (
         <VisualizerWorkspace
           step={pb.stepIdx}
@@ -952,6 +956,9 @@ int popped = stack.pop(); // O(1)`}
               canStepForward={pb.canStepForward}
               speed={pb.speed}
               onSpeedChange={pb.setSpeed}
+              step={pb.stepIdx}
+              totalSteps={pb.totalSteps}
+              onSeek={(idx) => pb.jumpTo(idx, false)}
               legend={[
                 { label: "Current token", colorClass: "bg-amber-500" },
                 { label: "Processed", colorClass: "bg-[#4cc38a]" },

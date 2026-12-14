@@ -1089,6 +1089,9 @@ function RecursionVisualizer({
             canStepForward={pb.canStepForward}
             speed={pb.speed}
             onSpeedChange={pb.setSpeed}
+            step={pb.stepIdx}
+            totalSteps={pb.totalSteps}
+            onSeek={(idx) => pb.jumpTo(idx, false)}
             legend={
               mode === "factorial"
                 ? [

@@ -115,6 +115,9 @@ export function PlaybackDock({
   canStepForward = true,
   speed,
   onSpeedChange,
+  step,
+  totalSteps,
+  onSeek,
   legend,
 }: {
   isPlaying: boolean;
@@ -126,10 +129,36 @@ export function PlaybackDock({
   canStepForward?: boolean;
   speed: number;
   onSpeedChange: (val: number) => void;
+  step?: number;
+  totalSteps?: number;
+  onSeek?: (idx: number) => void;
   legend?: LegendEntry[];
 }) {
+  const showScrubber =
+    typeof onSeek === "function" &&
+    typeof step === "number" &&
+    typeof totalSteps === "number" &&
+    totalSteps > 0;
+
   return (
     <div className="space-y-3 pt-1">
+      {showScrubber && (
+        <div className="flex items-center gap-3 rounded-lg border border-[#ededed]/[0.07] bg-[#141415]/80 px-3 py-2">
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#a1a1a6]">
+            Step {step} / {totalSteps}
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={totalSteps}
+            value={Math.min(step, totalSteps)}
+            onChange={(e) => onSeek(Number(e.target.value))}
+            aria-label="Timeline step scrubber"
+            className="h-1.5 min-w-0 flex-1 cursor-pointer accent-amber-500"
+          />
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <button

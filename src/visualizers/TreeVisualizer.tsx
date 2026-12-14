@@ -5,6 +5,7 @@ import {
   PlaybackDock,
   VisualizerWorkspace,
 } from "../components/ui/primitives-21st";
+import { SyncedCodePanel } from "../components/ui/SyncedCodePanel";
 import {
   InspectorBlock,
   PresetRow,
@@ -14,7 +15,10 @@ import {
 } from "../components/ui/input-helpers";
 import { usePlayback } from "../hooks/usePlayback";
 import {
+  AVL_DELETE_JAVA,
+  AVL_INSERT_JAVA,
   avlBF,
+  avlH,
   buildAVLSequence,
   buildLevelOrderTree,
   cloneAVL,
@@ -23,6 +27,7 @@ import {
   insertRawNoBalance,
   rebalanceWithSteps,
   type AVLNode,
+  type AVLOpKind,
   type AVLStep,
   type TreeNodeData,
 } from "../lib/algorithms/trees";
@@ -922,6 +927,9 @@ function BinaryTreeVisualizer({
             canStepForward={pb.canStepForward}
             speed={pb.speed}
             onSpeedChange={pb.setSpeed}
+            step={pb.stepIdx}
+            totalSteps={pb.totalSteps}
+            onSeek={(idx) => pb.jumpTo(idx, false)}
             legend={[
               { label: "Unvisited", colorClass: "bg-[#48484f]" },
               { label: "Current / Compare", colorClass: "bg-amber-500" },
@@ -1125,7 +1133,7 @@ function AVLTreeVisualizer({
         return;
       }
       const raw = insertRawNoBalance(base, v);
-      const { steps: rotSteps } = rebalanceWithSteps(raw, `Inserting ${v}`);
+      const { steps: rotSteps } = rebalanceWithSteps(raw, `Inserting ${v}`, "insert");
       const appended: AVLStep[] =
         rotSteps.length > 0
           ? rotSteps
@@ -1136,6 +1144,10 @@ function AVLTreeVisualizer({
                 visited: [],
                 warn: [],
                 msg: `Inserted ${v} (tree remains balanced).`,
+                opKind: "ins",
+                codeMode: "insert",
+                codeLine: 11,
+                vars: { key: v, status: "balanced", height: avlH(raw) },
               },
             ];
       const nextList = [...prefix, ...appended];
@@ -1151,6 +1163,10 @@ function AVLTreeVisualizer({
             visited: [],
             warn: [],
             msg: `Key ${v} is not in the AVL tree — nothing deleted.`,
+            opKind: "del",
+            codeMode: "delete",
+            codeLine: 2,
+            vars: { key: v, status: "not found" },
           },
         ];
         setSteps(nextList);
@@ -1158,7 +1174,7 @@ function AVLTreeVisualizer({
         return;
       }
       const raw = deleteRawNoBalance(base, v);
-      const { steps: rotSteps } = rebalanceWithSteps(raw, `Deleting ${v}`);
+      const { steps: rotSteps } = rebalanceWithSteps(raw, `Deleting ${v}`, "delete");
       const appended: AVLStep[] =
         rotSteps.length > 0
           ? rotSteps
@@ -1169,6 +1185,10 @@ function AVLTreeVisualizer({
                 visited: [],
                 warn: [],
                 msg: `Deleted ${v} (tree remains balanced).`,
+                opKind: "del",
+                codeMode: "delete",
+                codeLine: 13,
+                vars: { key: v, status: "balanced", height: avlH(raw) },
               },
             ];
       const nextList = [...prefix, ...appended];
@@ -1197,22 +1217,34 @@ function AVLTreeVisualizer({
         />
       }
       controls={
-        <PlaybackDock
-          isPlaying={pb.playing}
-          onTogglePlay={pb.togglePlay}
-          onReset={pb.reset}
-          onStepBack={pb.stepBack}
-          onStepForward={pb.stepForward}
-          canStepBack={pb.canStepBack}
-          canStepForward={pb.canStepForward}
-          speed={pb.speed}
-          onSpeedChange={pb.setSpeed}
-          legend={[
-            { label: "Newly inserted / pivot", colorClass: "bg-amber-500" },
-            { label: "Imbalanced (|BF| > 1)", colorClass: "bg-[#e5484d]" },
-            { label: "Rebalanced", colorClass: "bg-[#4cc38a]" },
-          ]}
-        />
+        <div className="space-y-4">
+          <PlaybackDock
+            isPlaying={pb.playing}
+            onTogglePlay={pb.togglePlay}
+            onReset={pb.reset}
+            onStepBack={pb.stepBack}
+            onStepForward={pb.stepForward}
+            canStepBack={pb.canStepBack}
+            canStepForward={pb.canStepForward}
+            speed={pb.speed}
+            onSpeedChange={pb.setSpeed}
+            step={pb.stepIdx}
+            totalSteps={pb.totalSteps}
+            onSeek={(idx) => pb.jumpTo(idx, false)}
+            legend={[
+              { label: "Newly inserted / pivot", colorClass: "bg-amber-500" },
+              { label: "Imbalanced (|BF| > 1)", colorClass: "bg-[#e5484d]" },
+              { label: "Rebalanced", colorClass: "bg-[#4cc38a]" },
+            ]}
+          />
+          <SyncedCodePanel
+            filename="AVLTree.java"
+            methodTag={cur.codeMode === "delete" ? "delete()" : "insert()"}
+            code={cur.codeMode === "delete" ? AVL_DELETE_JAVA : AVL_INSERT_JAVA}
+            activeLine={cur.codeLine}
+            variables={cur.vars}
+          />
+        </div>
       }
       inspector={
         <>
@@ -1272,6 +1304,58 @@ function AVLTreeVisualizer({
                 buildFromInput(map[id]);
               }}
             />
+          </InspectorBlock>
+
+          <InspectorBlock
+            title="Rotation & Operation Log"
+            description="Click Replay on any step to jump straight to that rotation or insert/delete."
+          >
+            <div className="max-h-[210px] space-y-1.5 overflow-y-auto pr-1">
+              {steps.slice(1).map((st, offset) => {
+                const stepIdx = offset + 1;
+                const active = stepIdx === pb.stepIdx;
+                const kind: AVLOpKind = st.opKind ?? "ins";
+                const badgeMap: Record<AVLOpKind, { label: string; cls: string }> = {
+                  init: { label: "INIT", cls: "border-[#ededed]/15 bg-[#232325] text-[#a1a1a6]" },
+                  ins: { label: "INS", cls: "border-[#4cc38a]/35 bg-[#4cc38a]/12 text-[#4cc38a]" },
+                  del: { label: "DEL", cls: "border-[#e5484d]/35 bg-[#e5484d]/12 text-[#fca5a5]" },
+                  imb: { label: "BF!", cls: "border-[#e5484d]/40 bg-[#e5484d]/15 text-[#fca5a5]" },
+                  ll: { label: "LL", cls: "border-amber-500/40 bg-amber-500/15 text-amber-300" },
+                  rr: { label: "RR", cls: "border-amber-500/40 bg-amber-500/15 text-amber-300" },
+                  lr: { label: "LR", cls: "border-sky-400/40 bg-sky-400/15 text-sky-300" },
+                  rl: { label: "RL", cls: "border-sky-400/40 bg-sky-400/15 text-sky-300" },
+                };
+                const badge = badgeMap[kind];
+                return (
+                  <div
+                    key={stepIdx}
+                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] transition-colors ${
+                      active
+                        ? "border-amber-500/45 bg-amber-500/12 text-[#ededed]"
+                        : "border-[#ededed]/[0.07] bg-[#141415] text-[#a1a1a6]"
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold ${badge.cls}`}
+                      >
+                        {badge.label}
+                      </span>
+                      <span className="truncate" title={st.msg}>
+                        {st.msg}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => pb.jumpTo(stepIdx, false)}
+                      className="shrink-0 rounded border border-[#ededed]/[0.12] bg-[#19191b] px-2 py-0.5 font-mono text-[10px] text-amber-300 transition-colors hover:border-amber-500/45 hover:bg-amber-500/15 cursor-pointer"
+                    >
+                      Replay
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </InspectorBlock>
         </>
       }

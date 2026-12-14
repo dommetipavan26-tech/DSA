@@ -867,6 +867,9 @@ function GraphTraversalVisualizer({
           canStepForward={pb.canStepForward}
           speed={pb.speed}
           onSpeedChange={pb.setSpeed}
+          step={pb.stepIdx}
+          totalSteps={pb.totalSteps}
+          onSeek={(idx) => pb.jumpTo(idx, false)}
           legend={[
             { label: "Unvisited", colorClass: "bg-[#48484f]" },
             { label: mode === "bfs" ? "In queue" : "Active branch", colorClass: "bg-[#60a5fa]" },
@@ -1187,6 +1190,9 @@ function MSTVisualizer({
             canStepForward={pb.canStepForward}
             speed={pb.speed}
             onSpeedChange={pb.setSpeed}
+            step={pb.stepIdx}
+            totalSteps={pb.totalSteps}
+            onSeek={(idx) => pb.jumpTo(idx, false)}
             legend={[
               { label: "In MST", colorClass: "bg-[#4cc38a]" },
               { label: "Skipped (cycle)", colorClass: "bg-[#e5484d]" },
@@ -1472,6 +1478,9 @@ function DijkstraVisualizer({
           canStepForward={pb.canStepForward}
           speed={pb.speed}
           onSpeedChange={pb.setSpeed}
+          step={pb.stepIdx}
+          totalSteps={pb.totalSteps}
+          onSeek={(idx) => pb.jumpTo(idx, false)}
           legend={[
             { label: "Current vertex", colorClass: "bg-amber-500" },
             { label: "Settled / Shortest path", colorClass: "bg-[#4cc38a]" },
@@ -1749,6 +1758,9 @@ function FloydWarshallVisualizer({
           canStepForward={pb.canStepForward}
           speed={pb.speed}
           onSpeedChange={pb.setSpeed}
+          step={pb.stepIdx}
+          totalSteps={pb.totalSteps}
+          onSeek={(idx) => pb.jumpTo(idx, false)}
         />
       }
       inspector={
@@ -1967,6 +1979,9 @@ function WarshallVisualizer({
           canStepForward={pb.canStepForward}
           speed={pb.speed}
           onSpeedChange={pb.setSpeed}
+          step={pb.stepIdx}
+          totalSteps={pb.totalSteps}
+          onSeek={(idx) => pb.jumpTo(idx, false)}
         />
       }
       inspector={

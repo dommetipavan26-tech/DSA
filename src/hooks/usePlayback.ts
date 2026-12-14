@@ -135,6 +135,7 @@ export function usePlayback({
 
   return {
     stepIdx: safeStep,
+    totalSteps: Math.max(0, totalSteps),
     setStepIdx,
     playing,
     setPlaying,

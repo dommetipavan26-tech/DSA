@@ -1198,6 +1198,14 @@
   .landing-page .lp-pillars-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .landing-page .lp-module-pills {
+    max-width: 68%;
+  }
+  .landing-page .lp-module-art {
+    width: 92px;
+    height: 84px;
+    opacity: 0.65;
+  }
   .landing-page .lp-bento-grid {
     grid-template-columns: 1fr;
   }
@@ -1211,34 +1219,72 @@
     padding-left: 16px;
     padding-right: 16px;
   }
+  .landing-page .lp-nav-inner {
+    gap: 12px;
+  }
   .landing-page .lp-brand-sub {
     display: none;
   }
   .landing-page .lp-nav-actions .lp-btn-ghost {
     display: none;
   }
+  .landing-page .lp-hero-badge {
+    height: auto;
+    min-height: 26px;
+    padding: 5px 12px;
+    line-height: 1.35;
+  }
   .landing-page .lp-hero-title {
-    font-size: 32px;
-    line-height: 38px;
+    font-size: 30px;
+    line-height: 36px;
     letter-spacing: -0.8px;
+  }
+  .landing-page .lp-trust-row {
+    gap: 12px 16px;
+    font-size: 13px;
   }
   .landing-page .lp-workflow-grid,
   .landing-page .lp-modules-grid,
   .landing-page .lp-pillars-grid {
     grid-template-columns: 1fr;
   }
+  .landing-page .lp-module-card {
+    min-height: auto;
+    padding: 22px 20px;
+  }
+  .landing-page .lp-module-pills {
+    max-width: 100%;
+  }
+  .landing-page .lp-module-art {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    align-self: flex-end;
+    width: 100px;
+    height: 82px;
+    margin-top: 12px;
+    opacity: 0.9;
+  }
   .landing-page .lp-demo-card {
     height: auto;
-    min-height: 400px;
+    min-height: 360px;
   }
-  .landing-page .lp-bar-col {
-    width: 22px;
-  }
-  .landing-page .lp-pivot-pointer {
-    width: 22px;
+  .landing-page .lp-demo-stage {
+    padding: 24px 12px 14px;
   }
   .landing-page .lp-bars-area {
+    height: 196px;
     gap: 4px;
+    width: 100%;
+  }
+  .landing-page .lp-bar-col {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    max-width: 24px;
+  }
+  .landing-page .lp-pivot-pointer {
+    width: 16px;
   }
   .landing-page .lp-demo-transport {
     position: static;
@@ -1253,12 +1299,59 @@
     margin-bottom: 12px;
     padding: 0 4px;
   }
+  .landing-page .lp-bento-panel {
+    padding: 20px;
+    min-height: auto;
+  }
+  .landing-page .lp-drop-zone {
+    margin-top: 20px;
+    height: 160px;
+  }
+  .landing-page .lp-scanner-stage {
+    min-height: 204px;
+  }
+  .landing-page .lp-corner-frame {
+    width: 52px;
+    height: 92px;
+  }
+  .landing-page .lp-corner-frame.left {
+    left: 4px;
+    bottom: 6px;
+  }
+  .landing-page .lp-corner-frame.right {
+    right: 4px;
+    bottom: 6px;
+  }
+  .landing-page .lp-phone-frame {
+    height: 192px;
+  }
+  .landing-page .lp-token-strip-wrap {
+    margin: 24px 0 0;
+  }
+  .landing-page .lp-token-row {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .landing-page .lp-bento-note {
+    max-width: 100%;
+  }
   .landing-page .lp-cta-frame {
-    padding: 56px 20px;
+    padding: 52px 20px;
   }
   .landing-page .lp-footer-inner {
     flex-direction: column;
     align-items: flex-start;
     gap: 16px;
+  }
+}
+
+@media (max-width: 380px) {
+  .landing-page .lp-hero-title {
+    font-size: 27px;
+    line-height: 33px;
+  }
+  .landing-page .lp-btn {
+    padding: 8px 14px;
+    font-size: 13px;
   }
 }

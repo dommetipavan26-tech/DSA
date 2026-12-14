@@ -128,17 +128,52 @@ function transformNode(
   return n;
 }
 
+export type AVLOpKind = "init" | "ins" | "del" | "imb" | "ll" | "rr" | "lr" | "rl";
+
 export interface AVLStep {
   root: AVLNode | null;
   active: string[];
   visited: string[];
   warn: string[];
   msg: string;
+  opKind?: AVLOpKind;
+  codeMode?: "insert" | "delete";
+  codeLine?: number;
+  vars?: Record<string, string | number>;
 }
+
+export const AVL_INSERT_JAVA = `AVLNode insert(AVLNode n, int key) {
+  if (n == null) return new AVLNode(key);
+  if (key < n.val) n.left = insert(n.left, key);
+  else if (key > n.val) n.right = insert(n.right, key);
+  updateHeight(n);
+  int bf = height(n.left) - height(n.right);
+  if (bf > 1 && bf(n.left) >= 0) return rotRight(n);   // LL
+  if (bf < -1 && bf(n.right) <= 0) return rotLeft(n);  // RR
+  if (bf > 1) { n.left = rotLeft(n.left); return rotRight(n); }  // LR
+  if (bf < -1) { n.right = rotRight(n.right); return rotLeft(n); } // RL
+  return n;
+}`;
+
+export const AVL_DELETE_JAVA = `AVLNode delete(AVLNode n, int key) {
+  if (n == null) return null;
+  if (key < n.val) n.left = delete(n.left, key);
+  else if (key > n.val) n.right = delete(n.right, key);
+  else n = removeNodeOrSuccessor(n); // 0, 1, or 2 children
+  if (n == null) return null;
+  updateHeight(n);
+  int bf = height(n.left) - height(n.right);
+  if (bf > 1 && bf(n.left) >= 0) return rotRight(n);   // LL
+  if (bf < -1 && bf(n.right) <= 0) return rotLeft(n);  // RR
+  if (bf > 1) { n.left = rotLeft(n.left); return rotRight(n); }  // LR
+  if (bf < -1) { n.right = rotRight(n.right); return rotLeft(n); } // RL
+  return n;
+}`;
 
 export function rebalanceWithSteps(
   rawRoot: AVLNode | null,
-  actionLabel: string
+  actionLabel: string,
+  codeMode: "insert" | "delete" = "insert"
 ): {
   finalRoot: AVLNode | null;
   steps: AVLStep[];
@@ -146,6 +181,7 @@ export function rebalanceWithSteps(
   let cur = cloneAVL(rawRoot);
   const steps: AVLStep[] = [];
   let guard = 0;
+  const lineOffset = codeMode === "delete" ? 2 : 0;
 
   while (guard++ < 10) {
     const unbalanced = findDeepestUnbalanced(cur);
@@ -153,13 +189,18 @@ export function rebalanceWithSteps(
 
     const uVal = unbalanced.val;
     const bf = avlBF(unbalanced);
+    const bfStr = bf > 0 ? `+${bf}` : `${bf}`;
 
     steps.push({
       root: cloneAVL(cur),
       active: [],
       visited: [],
       warn: [`avl-${uVal}`],
-      msg: `${actionLabel} caused imbalance at node ${uVal} (BF = ${bf > 0 ? `+${bf}` : bf}).`,
+      msg: `${actionLabel} caused imbalance at node ${uVal} (BF = ${bfStr}).`,
+      opKind: "imb",
+      codeMode,
+      codeLine: 6 + lineOffset,
+      vars: { action: actionLabel, node: uVal, bf: bfStr },
     });
 
     if (bf > 1 && avlBF(unbalanced.left) >= 0) {
@@ -170,6 +211,10 @@ export function rebalanceWithSteps(
         visited: [`avl-${uVal}`],
         warn: [],
         msg: `LL case at ${uVal} -> Right Rotate to restore balance.`,
+        opKind: "ll",
+        codeMode,
+        codeLine: 7 + lineOffset,
+        vars: { pivot: uVal, rotation: "LL → RightRotate", bf: bfStr },
       });
     } else if (bf < -1 && avlBF(unbalanced.right) <= 0) {
       cur = transformNode(cur, uVal, (t) => rotLeft(t));
@@ -179,6 +224,10 @@ export function rebalanceWithSteps(
         visited: [`avl-${uVal}`],
         warn: [],
         msg: `RR case at ${uVal} -> Left Rotate to restore balance.`,
+        opKind: "rr",
+        codeMode,
+        codeLine: 8 + lineOffset,
+        vars: { pivot: uVal, rotation: "RR → LeftRotate", bf: bfStr },
       });
     } else if (bf > 1 && avlBF(unbalanced.left) < 0) {
       const childVal = unbalanced.left!.val;
@@ -193,6 +242,10 @@ export function rebalanceWithSteps(
         visited: [],
         warn: [`avl-${uVal}`],
         msg: `LR step 1/2: Left Rotate child ${childVal} (converting LR -> LL).`,
+        opKind: "lr",
+        codeMode,
+        codeLine: 9 + lineOffset,
+        vars: { pivot: uVal, child: childVal, rotation: "LR (1/2 LeftRotate)" },
       });
       cur = transformNode(cur, uVal, (t) => rotRight(t));
       steps.push({
@@ -201,6 +254,10 @@ export function rebalanceWithSteps(
         visited: [`avl-${uVal}`],
         warn: [],
         msg: `LR step 2/2: Right Rotate ${uVal} to restore balance.`,
+        opKind: "lr",
+        codeMode,
+        codeLine: 9 + lineOffset,
+        vars: { pivot: uVal, rotation: "LR (2/2 RightRotate)" },
       });
     } else if (bf < -1 && avlBF(unbalanced.right) > 0) {
       const childVal = unbalanced.right!.val;
@@ -215,6 +272,10 @@ export function rebalanceWithSteps(
         visited: [],
         warn: [`avl-${uVal}`],
         msg: `RL step 1/2: Right Rotate child ${childVal} (converting RL -> RR).`,
+        opKind: "rl",
+        codeMode,
+        codeLine: 10 + lineOffset,
+        vars: { pivot: uVal, child: childVal, rotation: "RL (1/2 RightRotate)" },
       });
       cur = transformNode(cur, uVal, (t) => rotLeft(t));
       steps.push({
@@ -223,6 +284,10 @@ export function rebalanceWithSteps(
         visited: [`avl-${uVal}`],
         warn: [],
         msg: `RL step 2/2: Left Rotate ${uVal} to restore balance.`,
+        opKind: "rl",
+        codeMode,
+        codeLine: 10 + lineOffset,
+        vars: { pivot: uVal, rotation: "RL (2/2 LeftRotate)" },
       });
     }
   }
@@ -239,12 +304,15 @@ export function buildAVLSequence(vals: number[]): AVLStep[] {
       visited: [],
       warn: [],
       msg: `Ready to build AVL tree for [${vals.join(", ")}].`,
+      opKind: "init",
+      codeMode: "insert",
+      vars: { queue: vals.length, height: 0 },
     },
   ];
   for (const v of vals) {
     if (containsAVL(root, v)) continue;
     const raw = insertRawNoBalance(cloneAVL(root), v);
-    const { finalRoot, steps: rotSteps } = rebalanceWithSteps(raw, `Inserting ${v}`);
+    const { finalRoot, steps: rotSteps } = rebalanceWithSteps(raw, `Inserting ${v}`, "insert");
     if (rotSteps.length === 0) {
       out.push({
         root: cloneAVL(raw),
@@ -252,6 +320,10 @@ export function buildAVLSequence(vals: number[]): AVLStep[] {
         visited: [],
         warn: [],
         msg: `Inserted ${v} — all balance factors remain within [-1, +1].`,
+        opKind: "ins",
+        codeMode: "insert",
+        codeLine: 11,
+        vars: { key: v, status: "balanced", height: avlH(raw) },
       });
     } else {
       out.push(...rotSteps);
