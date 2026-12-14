@@ -5,6 +5,7 @@ import {
   PlaybackDock,
   VisualizerWorkspace,
 } from "../components/ui/primitives-21st";
+import { SyncedCodePanel } from "../components/ui/SyncedCodePanel";
 import {
   InspectorBlock,
   PresetRow,
@@ -43,7 +44,21 @@ interface SearchStep {
   foundIdx: number;
   eliminated: number[];
   msg: string;
+  codeLine?: number;
+  vars?: Record<string, string | number>;
 }
+
+const BINARY_SEARCH_PSEUDOCODE = `function binarySearch(arr, target):
+  low = 0, high = arr.length - 1
+  while low <= high:
+    mid = floor((low + high) / 2)
+    if arr[mid] == target:
+      return mid                 // Found!
+    else if arr[mid] < target:
+      low = mid + 1              // Discard left half
+    else:
+      high = mid - 1             // Discard right half
+  return -1                      // Not found`;
 
 const DEFAULT_RECORDS = [
   { id: "104", name: "Maya" },
@@ -151,7 +166,12 @@ function SearchVisualizer({
         mid: -1,
         foundIdx: -1,
         eliminated: [],
-        msg: `Ready to search for ${target}. Press Play or Step.`,
+        msg: `Ready to search for ${target}. Press Play, Step, or click any tile.`,
+        codeLine: mode === "binary" ? 2 : undefined,
+        vars:
+          mode === "binary"
+            ? { low: 0, high: work.length - 1, target, comparisons: 0 }
+            : undefined,
       },
     ];
 
@@ -205,7 +225,9 @@ function SearchVisualizer({
           mid,
           foundIdx: -1,
           eliminated: elim,
-          msg: `Step ${comps}: lo=${lo}, hi=${hi}, mid=${mid} -> compare arr[${mid}]=${work[mid]} with ${target}`,
+          msg: `Step ${comps}: low=${lo}, high=${hi}, mid=${mid} -> compare arr[${mid}]=${work[mid]} with ${target}`,
+          codeLine: 4,
+          vars: { low: lo, high: hi, mid, "arr[mid]": work[mid], target, comparisons: comps },
         });
         if (work[mid] === target) {
           out.push({
@@ -216,11 +238,46 @@ function SearchVisualizer({
             foundIdx: mid,
             eliminated: work.map((_, idx) => idx).filter((idx) => idx !== mid),
             msg: `Found ${target} at index ${mid} in ${comps} comparison(s).`,
+            codeLine: 6,
+            vars: {
+              low: lo,
+              high: hi,
+              mid,
+              "arr[mid]": work[mid],
+              target,
+              comparisons: comps,
+              return: mid,
+            },
           });
           return out;
         }
-        if (work[mid] < target) lo = mid + 1;
-        else hi = mid - 1;
+        if (work[mid] < target) {
+          lo = mid + 1;
+          out.push({
+            items,
+            lo,
+            hi,
+            mid: -1,
+            foundIdx: -1,
+            eliminated: work.map((_, idx) => idx).filter((idx) => idx < lo || idx > hi),
+            msg: `arr[${mid}] (${work[mid]}) < ${target} -> discard left half, set low = ${lo}.`,
+            codeLine: 8,
+            vars: { low: lo, high: hi, mid, target, comparisons: comps, branch: "go right" },
+          });
+        } else {
+          hi = mid - 1;
+          out.push({
+            items,
+            lo,
+            hi,
+            mid: -1,
+            foundIdx: -1,
+            eliminated: work.map((_, idx) => idx).filter((idx) => idx < lo || idx > hi),
+            msg: `arr[${mid}] (${work[mid]}) > ${target} -> discard right half, set high = ${hi}.`,
+            codeLine: 10,
+            vars: { low: lo, high: hi, mid, target, comparisons: comps, branch: "go left" },
+          });
+        }
       }
       out.push({
         items,
@@ -230,6 +287,8 @@ function SearchVisualizer({
         foundIdx: -1,
         eliminated: work.map((_, idx) => idx),
         msg: `${target} not found in sorted array (${comps} comparisons).`,
+        codeLine: 11,
+        vars: { low: lo, high: hi, target, comparisons: comps, return: -1 },
       });
     }
     return out;
@@ -316,8 +375,22 @@ function SearchVisualizer({
 
               return (
                 <div key={i} className="flex flex-col items-center gap-1.5">
-                  <div
+                  <button
+                    type="button"
+                    disabled={mode !== "binary"}
+                    title={mode === "binary" ? `Click to search for ${item.display}` : undefined}
+                    onClick={() => {
+                      if (mode !== "binary") return;
+                      const num = Number(item.display);
+                      if (Number.isFinite(num)) {
+                        setTarget(num);
+                        setTargetInput(String(num));
+                        pb.jumpTo(0, true);
+                      }
+                    }}
                     className={`flex min-h-14 min-w-[56px] flex-col items-center justify-center rounded-xl border-2 px-3 py-1.5 font-mono text-sm font-medium tabular-nums transition-colors duration-150 ${
+                      mode === "binary" ? "cursor-pointer hover:border-amber-400/70" : "cursor-default"
+                    } ${
                       isFound
                         ? "border-[#4cc38a] bg-[#4cc38a]/15 text-[#4cc38a] shadow-[0_0_16px_rgba(76,195,138,0.28)]"
                         : isMid
@@ -331,7 +404,7 @@ function SearchVisualizer({
                     {item.sub && (
                       <span className="text-[10px] font-normal text-[#93939a]">{item.sub}</span>
                     )}
-                  </div>
+                  </button>
                   <div className="h-4 font-mono text-xs font-medium tabular-nums">
                     {isFound ? (
                       <span className="text-[#4cc38a]">FOUND</span>
@@ -351,30 +424,44 @@ function SearchVisualizer({
           </div>
         }
         controls={
-          <PlaybackDock
-            isPlaying={pb.playing}
-            onTogglePlay={pb.togglePlay}
-            onReset={pb.reset}
-            onStepBack={pb.stepBack}
-            onStepForward={pb.stepForward}
-            canStepBack={pb.canStepBack}
-            canStepForward={pb.canStepForward}
-            speed={pb.speed}
-            onSpeedChange={pb.setSpeed}
-            legend={
-              mode === "binary"
-                ? [
-                    { label: "Active range", colorClass: "bg-[#48484f]" },
-                    { label: "MID check", colorClass: "bg-amber-500" },
-                    { label: "LOW / HIGH bounds", colorClass: "bg-[#60a5fa]" },
-                    { label: "Found", colorClass: "bg-[#4cc38a]" },
-                  ]
-                : [
-                    { label: "Checking", colorClass: "bg-amber-500" },
-                    { label: "Found", colorClass: "bg-[#4cc38a]" },
-                  ]
-            }
-          />
+          <div className="space-y-4">
+            <PlaybackDock
+              isPlaying={pb.playing}
+              onTogglePlay={pb.togglePlay}
+              onReset={pb.reset}
+              onStepBack={pb.stepBack}
+              onStepForward={pb.stepForward}
+              canStepBack={pb.canStepBack}
+              canStepForward={pb.canStepForward}
+              speed={pb.speed}
+              onSpeedChange={pb.setSpeed}
+              step={pb.stepIdx}
+              totalSteps={pb.totalSteps}
+              onSeek={(idx) => pb.jumpTo(idx, false)}
+              legend={
+                mode === "binary"
+                  ? [
+                      { label: "Active range", colorClass: "bg-[#48484f]" },
+                      { label: "MID check", colorClass: "bg-amber-500" },
+                      { label: "LOW / HIGH bounds", colorClass: "bg-[#60a5fa]" },
+                      { label: "Found", colorClass: "bg-[#4cc38a]" },
+                    ]
+                  : [
+                      { label: "Checking", colorClass: "bg-amber-500" },
+                      { label: "Found", colorClass: "bg-[#4cc38a]" },
+                    ]
+              }
+            />
+            {mode === "binary" && (
+              <SyncedCodePanel
+                filename="BinarySearch.pseudo"
+                methodTag="live pseudocode"
+                code={BINARY_SEARCH_PSEUDOCODE}
+                activeLine={cur.codeLine}
+                variables={cur.vars}
+              />
+            )}
+          </div>
         }
         inspector={
           isRecordLinear ? (

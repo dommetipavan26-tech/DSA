@@ -24,6 +24,9 @@ export interface SortStep {
   states: BarState[];
   heapSize?: number;
   mergeAux?: MergeAuxState;
+  codeLine?: number;
+  vars?: Record<string, string | number>;
+  callStack?: string[];
   msg: string;
 }
 
@@ -321,9 +324,14 @@ export function generateSortSteps(
       arr: [...a],
       states: a.map(() => "unsorted"),
       heapSize: n,
+      codeLine: 1,
+      vars: { n, comparisons: 0, swaps: 0 },
       msg: "Initial array. Press Play or Step to start.",
     },
   ];
+
+  let comparisons = 0;
+  let swaps = 0;
 
   // Seeded PRNG for genuine but deterministic-within-run random pivot selection
   let prng = (randomSeed >>> 0) || 1337;
@@ -336,51 +344,68 @@ export function generateSortSteps(
     for (let i = 0; i < n; i++) {
       let minIdx = i;
       for (let j = i + 1; j < n; j++) {
+        comparisons++;
         steps.push({
           arr: [...a],
           states: a.map((_, k) =>
             k < i ? "sorted" : k === minIdx ? "active" : k === j ? "comparing" : "unsorted"
           ),
+          codeLine: 5,
+          vars: { n, i, j, min: minIdx, comparisons, swaps },
           msg: `Pass ${i + 1}: compare arr[${j}]=${a[j]} with current min arr[${minIdx}]=${a[minIdx]}.`,
         });
         if (a[j] < a[minIdx]) minIdx = j;
       }
       if (minIdx !== i) {
         [a[i], a[minIdx]] = [a[minIdx], a[i]];
+        swaps++;
         steps.push({
           arr: [...a],
           states: a.map((_, k) => (k < i ? "sorted" : k === i || k === minIdx ? "swap" : "unsorted")),
+          codeLine: 6,
+          vars: { n, i, min: minIdx, comparisons, swaps },
           msg: `Swap minimum ${a[i]} into sorted position ${i}.`,
         });
       }
       steps.push({
         arr: [...a],
         states: a.map((_, k) => (k <= i ? "sorted" : "unsorted")),
+        codeLine: 2,
+        vars: { n, i, locked: a[i], comparisons, swaps },
         msg: `Position ${i} locked with value ${a[i]}.`,
       });
     }
   } else if (algo === "insertion-sort") {
+    let shifts = 0;
     for (let i = 1; i < n; i++) {
       const key = a[i];
       let j = i - 1;
       steps.push({
         arr: [...a],
         states: a.map((_, k) => (k < i ? "sorted" : k === i ? "active" : "unsorted")),
+        codeLine: 3,
+        vars: { n, i, j, key, comparisons, shifts },
         msg: `Pick key = ${key} at index ${i} to insert into sorted prefix [0..${i - 1}].`,
       });
       while (j >= 0 && a[j] > key) {
+        comparisons++;
         steps.push({
           arr: [...a],
           states: a.map((_, k) =>
             k === j || k === j + 1 ? "comparing" : k <= i ? "sorted" : "unsorted"
           ),
+          codeLine: 4,
+          vars: { n, i, j, key, comparisons, shifts },
           msg: `${a[j]} > ${key} — swap ${key} left past ${a[j]} (index ${j + 1} -> ${j}).`,
         });
         a[j + 1] = a[j];
         a[j] = key;
+        shifts++;
         steps.push({
           arr: [...a],
           states: a.map((_, k) => (k === j ? "swap" : k <= i ? "sorted" : "unsorted")),
+          codeLine: 5,
+          vars: { n, i, j, key, comparisons, shifts },
           msg: `Shifted ${a[j + 1]} right; key ${key} is now at index ${j}.`,
         });
         j--;
@@ -388,22 +413,28 @@ export function generateSortSteps(
       steps.push({
         arr: [...a],
         states: a.map((_, k) => (k <= i ? "sorted" : "unsorted")),
+        codeLine: 8,
+        vars: { n, i, placedAt: j + 1, key, comparisons, shifts },
         msg: `Key ${key} settled at index ${j + 1}; prefix [0..${i}] is sorted.`,
       });
     }
     steps.push({
       arr: [...a],
       states: a.map(() => "sorted"),
+      codeLine: 9,
+      vars: { n, comparisons, shifts },
       msg: "Insertion Sort complete!",
     });
   } else if (algo === "quick-sort") {
     const sortedSet = new Set<number>();
+    const stackFrames: string[] = [];
     function qs(lo: number, hi: number) {
       if (lo > hi) return;
       if (lo === hi) {
         sortedSet.add(lo);
         return;
       }
+      stackFrames.push(`quickSort(lo=${lo}, hi=${hi})`);
       const pIdx =
         pivotMode === "first"
           ? lo
@@ -414,11 +445,15 @@ export function generateSortSteps(
           : hi;
       if (pIdx !== hi) {
         [a[pIdx], a[hi]] = [a[hi], a[pIdx]];
+        swaps++;
         steps.push({
           arr: [...a],
           states: a.map((_, k) =>
             sortedSet.has(k) ? "sorted" : k === hi ? "pivot" : k === pIdx ? "swap" : "unsorted"
           ),
+          codeLine: 8,
+          vars: { lo, hi, pivot: a[hi], comparisons, swaps },
+          callStack: [...stackFrames, `partition(${lo}, ${hi})`],
           msg: `Move chosen ${pivotMode} pivot (${a[hi]} from [${pIdx}]) to end [${hi}] of [${lo}..${hi}].`,
         });
       }
@@ -435,20 +470,28 @@ export function generateSortSteps(
             ? "active"
             : "unsorted"
         ),
+        codeLine: 8,
+        vars: { lo, hi, pivot, i, comparisons, swaps },
+        callStack: [...stackFrames, `partition(${lo}, ${hi})`],
         msg: `Partition [${lo}..${hi}] around pivot = ${pivot}.`,
       });
       for (let j = lo; j < hi; j++) {
+        comparisons++;
         steps.push({
           arr: [...a],
           states: a.map((_, k) =>
             sortedSet.has(k) ? "sorted" : k === hi ? "pivot" : k === j ? "comparing" : "unsorted"
           ),
+          codeLine: 9,
+          vars: { lo, hi, pivot, i, j, comparisons, swaps },
+          callStack: [...stackFrames, `partition(${lo}, ${hi})`],
           msg: `Compare arr[${j}]=${a[j]} with pivot ${pivot}.`,
         });
         if (a[j] <= pivot) {
           i++;
           if (i !== j) {
             [a[i], a[j]] = [a[j], a[i]];
+            swaps++;
             steps.push({
               arr: [...a],
               states: a.map((_, k) =>
@@ -460,34 +503,50 @@ export function generateSortSteps(
                   ? "swap"
                   : "unsorted"
               ),
+              codeLine: 10,
+              vars: { lo, hi, pivot, i, j, comparisons, swaps },
+              callStack: [...stackFrames, `partition(${lo}, ${hi})`],
               msg: `${a[i]} <= ${pivot}: swap index ${i} and ${j}.`,
             });
           }
         }
       }
       [a[i + 1], a[hi]] = [a[hi], a[i + 1]];
+      swaps++;
       sortedSet.add(i + 1);
       steps.push({
         arr: [...a],
         states: a.map((_, k) => (sortedSet.has(k) ? "sorted" : "unsorted")),
+        codeLine: 11,
+        vars: { lo, hi, pivot, pivotFinal: i + 1, comparisons, swaps },
+        callStack: [...stackFrames],
         msg: `Pivot ${pivot} settled at final index ${i + 1}.`,
       });
       qs(lo, i);
       qs(i + 2, hi);
+      stackFrames.pop();
     }
     qs(0, n - 1);
     steps.push({
       arr: [...a],
       states: a.map(() => "sorted"),
+      codeLine: 2,
+      vars: { n, comparisons, swaps },
       msg: "Quick Sort complete!",
     });
   } else if (algo === "merge-sort") {
+    let writes = 0;
+    const stackFrames: string[] = [];
     function ms(lo: number, hi: number) {
       if (lo >= hi) return;
       const mid = Math.floor((lo + hi) / 2);
+      stackFrames.push(`mergeSort(${lo}, ${hi})`);
       steps.push({
         arr: [...a],
         states: a.map((_, k) => (k >= lo && k <= hi ? "active" : "unsorted")),
+        codeLine: 3,
+        vars: { lo, mid, hi, comparisons, writes },
+        callStack: [...stackFrames],
         msg: `Divide range [${lo}..${hi}] at mid=${mid}.`,
       });
       ms(lo, mid);
@@ -506,6 +565,8 @@ export function generateSortSteps(
         const takeLeft = left[i] <= right[j];
         const chosen = takeLeft ? left[i] : right[j];
         buffer[bufIdx] = chosen;
+        comparisons++;
+        writes++;
         steps.push({
           arr: [...a],
           states: a.map((_, x) =>
@@ -515,6 +576,9 @@ export function generateSortSteps(
               ? "active"
               : "unsorted"
           ),
+          codeLine: 6,
+          vars: { lo, mid, hi, i, j, comparisons, writes },
+          callStack: [...stackFrames, `merge(${lo}, ${mid}, ${hi})`],
           mergeAux: {
             lo,
             mid,
@@ -535,11 +599,15 @@ export function generateSortSteps(
       while (i < left.length) {
         const leftBarIdx = lo + i;
         buffer[bufIdx] = left[i];
+        writes++;
         steps.push({
           arr: [...a],
           states: a.map((_, x) =>
             x === leftBarIdx ? "comparing" : x >= lo && x <= hi ? "active" : "unsorted"
           ),
+          codeLine: 6,
+          vars: { lo, mid, hi, i, j, comparisons, writes },
+          callStack: [...stackFrames, `merge(${lo}, ${mid}, ${hi})`],
           mergeAux: {
             lo,
             mid,
@@ -559,11 +627,15 @@ export function generateSortSteps(
       while (j < right.length) {
         const rightBarIdx = mid + 1 + j;
         buffer[bufIdx] = right[j];
+        writes++;
         steps.push({
           arr: [...a],
           states: a.map((_, x) =>
             x === rightBarIdx ? "comparing" : x >= lo && x <= hi ? "active" : "unsorted"
           ),
+          codeLine: 6,
+          vars: { lo, mid, hi, i, j, comparisons, writes },
+          callStack: [...stackFrames, `merge(${lo}, ${mid}, ${hi})`],
           mergeAux: {
             lo,
             mid,
@@ -587,6 +659,9 @@ export function generateSortSteps(
       steps.push({
         arr: [...a],
         states: a.map((_, x) => (x >= lo && x <= hi ? "swap" : "unsorted")),
+        codeLine: 6,
+        vars: { lo, mid, hi, comparisons, writes },
+        callStack: [...stackFrames],
         mergeAux: {
           lo,
           mid,
@@ -600,63 +675,88 @@ export function generateSortSteps(
         },
         msg: `Write sorted buffer [${sortedSlice.join(", ")}] back to [${lo}..${hi}].`,
       });
+      stackFrames.pop();
     }
     ms(0, n - 1);
-    steps.push({ arr: [...a], states: a.map(() => "sorted"), msg: "Merge Sort complete!" });
+    steps.push({
+      arr: [...a],
+      states: a.map(() => "sorted"),
+      codeLine: 2,
+      vars: { n, comparisons, writes },
+      msg: "Merge Sort complete!",
+    });
   } else if (algo === "heap-sort") {
     const isBetter = (x: number, y: number) => (heapType === "max" ? x > y : x < y);
     const heapLabel = heapType === "max" ? "Max-Heap" : "Min-Heap";
+    const stackFrames: string[] = [];
 
-    function heapify(size: number, i: number) {
+    function heapify(size: number, i: number, lineNum: number) {
+      stackFrames.push(`heapify(size=${size}, i=${i})`);
       let best = i;
       const l = 2 * i + 1;
       const r = 2 * i + 2;
+      comparisons++;
       steps.push({
         arr: [...a],
         heapSize: size,
         states: a.map((_, k) =>
           k >= size ? "sorted" : k === i || k === l || k === r ? "comparing" : "unsorted"
         ),
+        codeLine: lineNum,
+        vars: { heapSize: size, i, L: l < size ? l : "-", R: r < size ? r : "-", comparisons, swaps },
+        callStack: [...stackFrames],
         msg: `Heapify at index ${i} (${a[i]}) within ${heapLabel} size ${size}.`,
       });
       if (l < size && isBetter(a[l], a[best])) best = l;
       if (r < size && isBetter(a[r], a[best])) best = r;
       if (best !== i) {
         [a[i], a[best]] = [a[best], a[i]];
+        swaps++;
         steps.push({
           arr: [...a],
           heapSize: size,
           states: a.map((_, k) =>
             k >= size ? "sorted" : k === i || k === best ? "swap" : "unsorted"
           ),
+          codeLine: lineNum,
+          vars: { heapSize: size, i, best, comparisons, swaps },
+          callStack: [...stackFrames],
           msg: `Swap parent arr[${i}] and child arr[${best}] to restore ${heapLabel} property.`,
         });
-        heapify(size, best);
+        heapify(size, best, lineNum);
       }
+      stackFrames.pop();
     }
 
-    for (let i = Math.floor(n / 2) - 1; i >= 0; i--) heapify(n, i);
+    for (let i = Math.floor(n / 2) - 1; i >= 0; i--) heapify(n, i, 3);
     steps.push({
       arr: [...a],
       heapSize: n,
       states: a.map((_, k) => (k === 0 ? "pivot" : "active")),
+      codeLine: 4,
+      vars: { heapSize: n, root: a[0], comparisons, swaps },
       msg: `${heapLabel} built! Root = ${a[0]} (${heapType === "max" ? "largest" : "smallest"}).`,
     });
 
     for (let end = n - 1; end > 0; end--) {
       [a[0], a[end]] = [a[end], a[0]];
+      swaps++;
       steps.push({
         arr: [...a],
         heapSize: end,
         states: a.map((_, k) => (k >= end ? "sorted" : k === 0 ? "swap" : "unsorted")),
+        codeLine: 5,
+        vars: { heapSize: end, extracted: a[end], comparisons, swaps },
         msg: `Extract root ${a[end]} -> place at index ${end} (${heapType === "max" ? "ascending" : "descending"} order).`,
       });
-      heapify(end, 0);
+      heapify(end, 0, 6);
     }
     steps.push({
       arr: [...a],
       heapSize: 0,
       states: a.map(() => "sorted"),
+      codeLine: 7,
+      vars: { n, comparisons, swaps },
       msg: `Heap Sort (${heapLabel}) complete!`,
     });
   }

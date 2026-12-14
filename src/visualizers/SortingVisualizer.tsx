@@ -5,6 +5,7 @@ import {
   PlaybackDock,
   VisualizerWorkspace,
 } from "../components/ui/primitives-21st";
+import { SyncedCodePanel } from "../components/ui/SyncedCodePanel";
 import {
   InspectorBlock,
   PresetRow,
@@ -726,27 +727,64 @@ export function SortingVisualizer({
           )
         }
         controls={
-          <PlaybackDock
-            isPlaying={pb.playing}
-            onTogglePlay={pb.togglePlay}
-            onReset={pb.reset}
-            onStepBack={pb.stepBack}
-            onStepForward={pb.stepForward}
-            canStepBack={pb.canStepBack}
-            canStepForward={pb.canStepForward}
-            speed={pb.speed}
-            onSpeedChange={pb.setSpeed}
-            legend={
-              isMergeTree
-                ? [
-                    { label: "Pending", colorClass: "bg-[#48484f]" },
-                    { label: "Divided", colorClass: "bg-[#60a5fa]" },
-                    { label: "Active", colorClass: "bg-[#f59e0b]" },
-                    { label: "Sorted", colorClass: "bg-[#4cc38a]" },
-                  ]
-                : barLegend
-            }
-          />
+          <div className="space-y-4">
+            <PlaybackDock
+              isPlaying={pb.playing}
+              onTogglePlay={pb.togglePlay}
+              onReset={pb.reset}
+              onStepBack={pb.stepBack}
+              onStepForward={pb.stepForward}
+              canStepBack={pb.canStepBack}
+              canStepForward={pb.canStepForward}
+              speed={pb.speed}
+              onSpeedChange={pb.setSpeed}
+              step={pb.stepIdx}
+              totalSteps={pb.totalSteps}
+              onSeek={(idx) => pb.jumpTo(idx, false)}
+              legend={
+                isMergeTree
+                  ? [
+                      { label: "Pending", colorClass: "bg-[#48484f]" },
+                      { label: "Divided", colorClass: "bg-[#60a5fa]" },
+                      { label: "Active", colorClass: "bg-[#f59e0b]" },
+                      { label: "Sorted", colorClass: "bg-[#4cc38a]" },
+                    ]
+                  : barLegend
+              }
+            />
+            <SyncedCodePanel
+              filename={`${info.name.replace(/\s+/g, "")}.java`}
+              methodTag={isMergeTree ? "divide & merge" : "live trace"}
+              code={info.javaCode}
+              activeLine={
+                isMergeTree
+                  ? pb.stepIdx === 0
+                    ? undefined
+                    : pb.stepIdx >= totalSteps - 1
+                    ? 2
+                    : curMergeStep.msg.toLowerCase().includes("merge")
+                    ? 6
+                    : 3
+                  : curBarStep.codeLine
+              }
+              variables={
+                isMergeTree
+                  ? {
+                      phase:
+                        pb.stepIdx === 0
+                          ? "ready"
+                          : pb.stepIdx >= totalSteps - 1
+                          ? "sorted"
+                          : curMergeStep.msg.toLowerCase().includes("merge")
+                          ? "merge"
+                          : "divide",
+                      nodes: `${curMergeStep.visibleNodes.length}/${mergeTreeData.nodes.length}`,
+                    }
+                  : curBarStep.vars
+              }
+              callStack={isMergeTree ? undefined : curBarStep.callStack}
+            />
+          </div>
         }
         inspector={
           <>

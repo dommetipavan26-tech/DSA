@@ -170,7 +170,7 @@ export function LandingPage({ onOpenWorkbench, onOpenScanner }: LandingPageProps
     const targetIdx = activePivot >= 0 ? activePivot : 11;
     const col = colRefs.current[targetIdx];
     if (col) {
-      setPointerOffset(col.offsetLeft);
+      setPointerOffset(col.offsetLeft + col.offsetWidth / 2);
     }
   }, [activePivot]);
 
@@ -389,7 +389,7 @@ export function LandingPage({ onOpenWorkbench, onOpenScanner }: LandingPageProps
                       className="lp-pivot-pointer"
                       aria-hidden="true"
                       style={{
-                        transform: `translateX(${pointerOffset}px)`,
+                        transform: `translateX(calc(${pointerOffset}px - 50%))`,
                         opacity: activePivot >= 0 ? 1 : 0,
                       }}
                     >
