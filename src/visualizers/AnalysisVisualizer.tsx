@@ -715,6 +715,23 @@ int pairs(int n) {
     for (int j = 0; j < n; j++) count++;
   return count;
 }`}
+            cCode={`// O(1) constant
+int first(int a[]) { return a[0]; }
+
+// O(log n) logarithmic
+int halves(int n) {
+  int steps = 0;
+  for (int x = n; x > 1; x /= 2) steps++;
+  return steps;
+}
+
+// O(n^2) quadratic
+int pairs(int n) {
+  int count = 0;
+  for (int i = 0; i < n; i++)
+    for (int j = 0; j < n; j++) count++;
+  return count;
+}`}
           />
         }
       />
@@ -1185,6 +1202,16 @@ function RecursionVisualizer({
 
 static long factIter(int n) {
   long ans = 1;
+  for (int i = 2; i <= n; i++) ans *= i;
+  return ans;
+}`}
+            cCode={`long long factRec(int n) {
+  if (n <= 1) return 1;
+  return n * factRec(n - 1);
+}
+
+long long factIter(int n) {
+  long long ans = 1;
   for (int i = 2; i <= n; i++) ans *= i;
   return ans;
 }`}

@@ -1,9 +1,13 @@
 import { Code2, Layers, Terminal } from "lucide-react";
+import { useCodeLanguage } from "../../hooks/useCodeLanguage";
 
 export interface SyncedCodePanelProps {
   filename: string;
+  cFilename?: string;
   methodTag?: string;
   code: string;
+  /** Optional C-language equivalent with matching 1-based line numbers. */
+  cCode?: string;
   /** 1-based line number currently executing. */
   activeLine?: number;
   /** Live scalar variables & counters (e.g. i, j, key, comparisons, swaps). */
@@ -20,14 +24,24 @@ export interface SyncedCodePanelProps {
  */
 export function SyncedCodePanel({
   filename,
+  cFilename,
   methodTag,
   code,
+  cCode,
   activeLine,
   variables,
   callStack,
   stateNote,
 }: SyncedCodePanelProps) {
-  const lines = code.split("\n");
+  const { lang, setLang } = useCodeLanguage();
+  const hasC = Boolean(cCode);
+  const showingC = hasC && lang === "c";
+  const displayCode = showingC && cCode ? cCode : code;
+  const displayFilename = showingC
+    ? (cFilename ?? filename.replace(/\.(java|pseudo)$/i, ".c"))
+    : filename;
+
+  const lines = displayCode.split("\n");
   const varEntries = variables ? Object.entries(variables) : [];
   const hasStatePane = varEntries.length > 0 || (callStack && callStack.length > 0) || Boolean(stateNote);
 
@@ -39,16 +53,48 @@ export function SyncedCodePanel({
     >
       {/* Synced Code Pane */}
       <div className="overflow-hidden rounded-xl border border-[#ededed]/[0.08] bg-[#141415]">
-        <div className="flex items-center justify-between gap-2 border-b border-[#ededed]/[0.07] bg-[#19191b] px-3.5 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ededed]/[0.07] bg-[#19191b] px-3.5 py-2">
           <div className="flex items-center gap-2 text-xs font-medium text-[#ededed]">
             <Code2 className="h-3.5 w-3.5 text-amber-400" strokeWidth={1.75} />
-            <span className="font-mono">{filename}</span>
+            <span className="font-mono">{displayFilename}</span>
           </div>
-          {methodTag && (
-            <span className="rounded-md border border-amber-500/30 bg-amber-500/12 px-2 py-0.5 font-mono text-[11px] text-amber-300">
-              {methodTag}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {hasC && (
+              <div
+                className="inline-flex rounded-md border border-[#ededed]/[0.1] bg-[#141415] p-0.5 font-mono text-[10px]"
+                role="group"
+                aria-label="Code language"
+              >
+                <button
+                  type="button"
+                  onClick={() => setLang("java")}
+                  className={`rounded px-2 py-0.5 transition-colors cursor-pointer ${
+                    !showingC
+                      ? "bg-amber-500/20 font-semibold text-amber-300"
+                      : "text-[#93939a] hover:text-[#ededed]"
+                  }`}
+                >
+                  {filename.endsWith(".pseudo") ? "Pseudo" : "Java"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang("c")}
+                  className={`rounded px-2 py-0.5 transition-colors cursor-pointer ${
+                    showingC
+                      ? "bg-amber-500/20 font-semibold text-amber-300"
+                      : "text-[#93939a] hover:text-[#ededed]"
+                  }`}
+                >
+                  C
+                </button>
+              </div>
+            )}
+            {methodTag && (
+              <span className="rounded-md border border-amber-500/30 bg-amber-500/12 px-2 py-0.5 font-mono text-[11px] text-amber-300">
+                {methodTag}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="overflow-x-auto py-2 font-mono text-xs leading-relaxed">

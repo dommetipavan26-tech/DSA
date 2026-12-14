@@ -170,6 +170,34 @@ export const AVL_DELETE_JAVA = `AVLNode delete(AVLNode n, int key) {
   return n;
 }`;
 
+export const AVL_INSERT_C = `struct Node* insert(struct Node* n, int key) {
+  if (n == NULL) return createNode(key);
+  if (key < n->val) n->left = insert(n->left, key);
+  else if (key > n->val) n->right = insert(n->right, key);
+  updateHeight(n);
+  int bf = height(n->left) - height(n->right);
+  if (bf > 1 && bfVal(n->left) >= 0) return rotRight(n);   // LL
+  if (bf < -1 && bfVal(n->right) <= 0) return rotLeft(n);  // RR
+  if (bf > 1) { n->left = rotLeft(n->left); return rotRight(n); }  // LR
+  if (bf < -1) { n->right = rotRight(n->right); return rotLeft(n); } // RL
+  return n;
+}`;
+
+export const AVL_DELETE_C = `struct Node* deleteNode(struct Node* n, int key) {
+  if (n == NULL) return NULL;
+  if (key < n->val) n->left = deleteNode(n->left, key);
+  else if (key > n->val) n->right = deleteNode(n->right, key);
+  else n = removeNodeOrSuccessor(n); // 0, 1, or 2 children
+  if (n == NULL) return NULL;
+  updateHeight(n);
+  int bf = height(n->left) - height(n->right);
+  if (bf > 1 && bfVal(n->left) >= 0) return rotRight(n);   // LL
+  if (bf < -1 && bfVal(n->right) <= 0) return rotLeft(n);  // RR
+  if (bf > 1) { n->left = rotLeft(n->left); return rotRight(n); }  // LR
+  if (bf < -1) { n->right = rotRight(n->right); return rotLeft(n); } // RL
+  return n;
+}`;
+
 export function rebalanceWithSteps(
   rawRoot: AVLNode | null,
   actionLabel: string,

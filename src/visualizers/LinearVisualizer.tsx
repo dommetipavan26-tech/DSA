@@ -256,6 +256,12 @@ function ArrayVisualizer({
   for (int i = idx; i < a.length; i++) res[i + 1] = a[i];
   return res;
 }`}
+          cCode={`void insertAt(int a[], int *n, int idx, int val) {
+  for (int i = *n; i > idx; i--)
+    a[i] = a[i - 1];
+  a[idx] = val;
+  (*n)++;
+}`}
         />
       }
     />
@@ -692,6 +698,30 @@ Node insertHead(Node head, int val) {
   return new Node(val, head);
 }`
           }
+          cCode={
+            kind === "doubly"
+              ? `struct DNode {
+  int val;
+  struct DNode *prev, *next;
+};
+// Insert at head in O(1)
+struct DNode* insertHead(struct DNode* head, int val) {
+  struct DNode* n = malloc(sizeof(struct DNode));
+  n->val = val; n->prev = NULL; n->next = head;
+  if (head != NULL) head->prev = n;
+  return n;
+}`
+              : `struct Node {
+  int val;
+  struct Node* next;
+};
+// Insert at head in O(1)
+struct Node* insertHead(struct Node* head, int val) {
+  struct Node* n = malloc(sizeof(struct Node));
+  n->val = val; n->next = head;
+  return n;
+}`
+          }
         />
       }
     />
@@ -895,6 +925,10 @@ function StackVisualizer({
 stack.push(15);   // O(1)
 int top = stack.peek(); // O(1)
 int popped = stack.pop(); // O(1)`}
+              cCode={`int stack[MAX], top = -1;
+void push(int x) { stack[++top] = x; }     // O(1)
+int peek(void)   { return stack[top]; }    // O(1)
+int pop(void)    { return stack[top--]; }  // O(1)`}
             />
           }
         />
@@ -1031,6 +1065,20 @@ int popped = stack.pop(); // O(1)`}
     } else st.push(Integer.parseInt(t));
   }
   return st.pop();
+}`}
+              cCode={`int evalPostfix(char* tokens[], int n) {
+  int st[MAX], top = -1;
+  for (int i = 0; i < n; i++) {
+    char c = tokens[i][0];
+    if (tokens[i][1] == '\\0' && strchr("+-*/", c)) {
+      int b = st[top--], a = st[top--];
+      if (c == '+') st[++top] = a + b;
+      else if (c == '-') st[++top] = a - b;
+      else if (c == '*') st[++top] = a * b;
+      else st[++top] = a / b;
+    } else st[++top] = atoi(tokens[i]);
+  }
+  return st[top];
 }`}
             />
           }
@@ -1403,6 +1451,15 @@ function QueueFamilyVisualizer({
 minHeap.offer(5);
 minHeap.offer(1);
 int next = minHeap.poll(); // 1 in O(log n)`}
+            cCode={`// Binary Min-Heap insert (bubble up) in O(log n)
+void heapPush(int h[], int *n, int val) {
+  int i = (*n)++;
+  h[i] = val;
+  while (i > 0 && h[(i - 1) / 2] > h[i]) {
+    int t = h[i]; h[i] = h[(i - 1) / 2]; h[(i - 1) / 2] = t;
+    i = (i - 1) / 2;
+  }
+}`}
           />
         }
       />
@@ -1633,6 +1690,17 @@ int front = q.poll(); // Dequeue front O(1)`
 dq.addFirst(10);   // O(1)
 dq.addLast(20);    // O(1)
 dq.removeFirst();  // O(1)`
+          }
+          cCode={
+            kind === "queue"
+              ? `// Circular Queue in C (O(1) enqueue & dequeue)
+int q[MAX], front = 0, rear = 0;
+void enqueue(int x) { q[rear] = x; rear = (rear + 1) % MAX; }
+int dequeue(void)   { int x = q[front]; front = (front + 1) % MAX; return x; }`
+              : `// Circular Deque in C (O(1) both ends)
+void pushFront(int x) { front = (front - 1 + MAX) % MAX; dq[front] = x; }
+void pushRear(int x)  { dq[rear] = x; rear = (rear + 1) % MAX; }
+int popFront(void)    { int x = dq[front]; front = (front + 1) % MAX; return x; }`
           }
         />
       }

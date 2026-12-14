@@ -60,6 +60,19 @@ const BINARY_SEARCH_PSEUDOCODE = `function binarySearch(arr, target):
       high = mid - 1             // Discard right half
   return -1                      // Not found`;
 
+const BINARY_SEARCH_C = `int binarySearch(int arr[], int n, int target) {
+  int low = 0, high = n - 1;
+  while (low <= high) {
+    int mid = low + (high - low) / 2;
+    if (arr[mid] == target)
+      return mid;                // Found!
+    else if (arr[mid] < target)
+      low = mid + 1;             // Discard left half
+    else
+      high = mid - 1;            // Discard right half
+  } return -1;                   // Not found
+}`;
+
 const DEFAULT_RECORDS = [
   { id: "104", name: "Maya" },
   { id: "208", name: "Arjun" },
@@ -455,8 +468,10 @@ function SearchVisualizer({
             {mode === "binary" && (
               <SyncedCodePanel
                 filename="BinarySearch.pseudo"
-                methodTag="live pseudocode"
+                cFilename="binary_search.c"
+                methodTag="live trace"
                 code={BINARY_SEARCH_PSEUDOCODE}
+                cCode={BINARY_SEARCH_C}
                 activeLine={cur.codeLine}
                 variables={cur.vars}
               />
@@ -600,6 +615,15 @@ function SearchVisualizer({
   }
   return -1;
 }`
+            }
+            cCode={
+              mode === "linear"
+                ? `int linearSearch(int a[], int n, int target) {
+  for (int i = 0; i < n; i++)
+    if (a[i] == target) return i;
+  return -1;
+}`
+                : BINARY_SEARCH_C
             }
           />
         }
@@ -1241,6 +1265,16 @@ int search(Integer[] table, int key) {
   for (int i = 0; i < m; i++) {
     int idx = (h + i) % m;
     if (table[idx] == null) return -1;
+    if (table[idx] == key) return idx;
+  }
+  return -1;
+}`}
+            cCode={`// Open addressing (linear probing) lookup (-1 = empty)
+int search(int table[], int m, int key) {
+  int h = abs(key) % m;
+  for (int i = 0; i < m; i++) {
+    int idx = (h + i) % m;
+    if (table[idx] == -1) return -1;
     if (table[idx] == key) return idx;
   }
   return -1;

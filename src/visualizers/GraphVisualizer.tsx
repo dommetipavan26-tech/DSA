@@ -661,6 +661,9 @@ function GraphBasicsVisualizer({
           javaCode={`Map<String, List<int[]>> adj = new HashMap<>();
 // Directed edge u -> v with weight w
 adj.computeIfAbsent("A", k -> new ArrayList<>()).add(new int[]{'B', 4});`}
+          cCode={`// Adjacency Matrix: directed edge u -> v with weight w
+int adj[V][V] = {0};
+adj[0][1] = 4; // A -> B (weight 4)`}
         />
       }
     />
@@ -1000,6 +1003,23 @@ function GraphTraversalVisualizer({
     if (!vis.contains(v)) dfs(adj, v, vis);
 }`
           }
+          cCode={
+            mode === "bfs"
+              ? `void bfs(int adj[][MAX], int n, int start) {
+  int vis[MAX] = {0}, q[MAX], f = 0, r = 0;
+  vis[start] = 1; q[r++] = start;
+  while (f < r) {
+    int u = q[f++];
+    for (int v = 0; v < n; v++)
+      if (adj[u][v] && !vis[v]) { vis[v] = 1; q[r++] = v; }
+  }
+}`
+              : `void dfs(int adj[][MAX], int n, int u, int vis[]) {
+  vis[u] = 1;
+  for (int v = 0; v < n; v++)
+    if (adj[u][v] && !vis[v]) dfs(adj, n, v, vis);
+}`
+          }
         />
       }
     />
@@ -1272,6 +1292,13 @@ for (Edge e : edges) {
   if (find(e.u) != find(e.v)) {
     union(e.u, e.v);
     mstWeight += e.w;
+  }
+}`}
+            cCode={`// Kruskal's Union-Find step (after sorting edges by weight)
+for (int i = 0; i < E; i++) {
+  if (findSet(edges[i].u) != findSet(edges[i].v)) {
+    unionSet(edges[i].u, edges[i].v);
+    mstWeight += edges[i].w;
   }
 }`}
           />
@@ -1576,6 +1603,17 @@ while (!pq.isEmpty()) {
       pq.offer(new int[]{e[0], dist[e[0]]});
     }
 }`}
+          cCode={`// Dijkstra's O(V^2) adjacency-matrix implementation
+for (int i = 0; i < V; i++) { dist[i] = INF; vis[i] = 0; }
+dist[src] = 0;
+for (int step = 0; step < V - 1; step++) {
+  int u = pickMinUnvisited(dist, vis, V);
+  if (u == -1) break;
+  vis[u] = 1;
+  for (int v = 0; v < V; v++)
+    if (!vis[v] && w[u][v] && dist[u] + w[u][v] < dist[v])
+      dist[v] = dist[u] + w[u][v];
+}`}
         />
       }
     />
@@ -1842,6 +1880,11 @@ function FloydWarshallVisualizer({
     for (int j = 0; j < n; j++)
       if (d[i][k] < INF && d[k][j] < INF)
         d[i][j] = Math.min(d[i][j], d[i][k] + d[k][j]);`}
+          cCode={`for (int k = 0; k < n; k++)
+  for (int i = 0; i < n; i++)
+    for (int j = 0; j < n; j++)
+      if (d[i][k] < INF && d[k][j] < INF && d[i][k] + d[k][j] < d[i][j])
+        d[i][j] = d[i][k] + d[k][j];`}
         />
       }
     />
@@ -2060,6 +2103,10 @@ function WarshallVisualizer({
             },
           ]}
           javaCode={`for (int k = 0; k < n; k++)
+  for (int i = 0; i < n; i++)
+    for (int j = 0; j < n; j++)
+      reach[i][j] = reach[i][j] || (reach[i][k] && reach[k][j]);`}
+          cCode={`for (int k = 0; k < n; k++)
   for (int i = 0; i < n; i++)
     for (int j = 0; j < n; j++)
       reach[i][j] = reach[i][j] || (reach[i][k] && reach[k][j]);`}
